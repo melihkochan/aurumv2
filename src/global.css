@@ -1,0 +1,15 @@
+@import "tailwindcss";
+@import "uniwind";
+@import "heroui-native/styles";
+@import "./styles/theme.css";
+
+@source "../node_modules/heroui-native/lib";
+
+@theme {
+  --font-sans: 'PlusJakartaSans_400Regular';
+  --font-jakarta: 'PlusJakartaSans_400Regular';
+  --font-jakarta-medium: 'PlusJakartaSans_500Medium';
+  --font-jakarta-semibold: 'PlusJakartaSans_600SemiBold';
+  --font-jakarta-bold: 'PlusJakartaSans_700Bold';
+  --font-jakarta-extrabold: 'PlusJakartaSans_800ExtraBold';
+}

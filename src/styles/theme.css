@@ -1,0 +1,181 @@
+@theme inline static {
+  --color-primary: var(--accent);
+  --color-on-primary: var(--accent-foreground);
+  --color-surface-elevated: var(--surface-secondary);
+  --color-border-strong: var(--border-secondary);
+  --color-border-secondary: var(--border-secondary);
+  --color-border-tertiary: var(--border-tertiary);
+  --color-separator-secondary: var(--separator-secondary);
+}
+
+@layer theme {
+  :root {
+    @variant light {
+      /* Cream + Champagne Gold */
+      --background: #F5F2EA;
+      --foreground: #22221F;
+
+      --surface: #FFFEFA;
+      --surface-foreground: #22221F;
+
+      --surface-secondary: #EDE9DF;
+      --surface-secondary-foreground: #22221F;
+
+      --surface-tertiary: #E2DDD0;
+      --surface-tertiary-foreground: #22221F;
+
+      --overlay: #FFFEFA;
+      --overlay-foreground: #22221F;
+      --backdrop: rgba(34, 34, 31, 0.35);
+
+      --muted: #77766F;
+
+      --default: #EDE9DF;
+      --default-foreground: #22221F;
+
+      --accent: #A9874F;
+      --accent-foreground: #FFFEFA;
+
+      --field-background: #EDE9DF;
+      --field-foreground: #22221F;
+      --field-placeholder: #96948B;
+      --field-border: #E4DFD4;
+
+      --success: #2E8B67;
+      --success-foreground: #FFFEFA;
+
+      --warning: #B87D2F;
+      --warning-foreground: #FFFEFA;
+
+      --danger: #C24D4D;
+      --danger-foreground: #FFFEFA;
+
+      --segment: #FFFEFA;
+      --segment-foreground: #22221F;
+
+      --border: #E4DFD4;
+      --border-secondary: #D4CEC0;
+      --border-tertiary: #C4BDB0;
+      --separator: #E4DFD4;
+      --separator-secondary: #EAE5DA;
+      --focus: #A9874F;
+      --link: #22221F;
+
+      --color-default: #EDE9DF;
+      --color-default-hover: #E2DDD0;
+      --color-accent: #A9874F;
+      --color-accent-hover: #8F703E;
+      --color-success: #2E8B67;
+      --color-success-hover: #257355;
+      --color-warning: #B87D2F;
+      --color-warning-hover: #996625;
+      --color-danger: #C24D4D;
+      --color-danger-hover: #A83E3E;
+      --color-surface-hover: #F2EEE4;
+
+      --color-default-soft: #EDE9DF;
+      --color-default-soft-hover: #E2DDD0;
+      --color-accent-soft: #F3EAD9;
+      --color-accent-soft-foreground: #785C31;
+      --color-accent-soft-hover: #EADBBF;
+      --color-success-soft: #E0F2EA;
+      --color-success-soft-foreground: #1E6147;
+      --color-success-soft-hover: #CBE9DC;
+      --color-warning-soft: #F7ECDC;
+      --color-warning-soft-foreground: #85571E;
+      --color-warning-soft-hover: #EFDDBF;
+      --color-danger-soft: #F9E3E3;
+      --color-danger-soft-foreground: #8F3232;
+      --color-danger-soft-hover: #F3CCCC;
+
+      --color-surface-elevated: #EDE9DF;
+      --color-primary: #A9874F;
+      --color-on-primary: #FFFEFA;
+      --color-border-strong: #D4CEC0;
+    }
+
+    @variant dark {
+      /* Obsidian + Champagne Gold */
+      --background: #101113;
+      --foreground: #F3F1EB;
+
+      --surface: #191A1D;
+      --surface-foreground: #F3F1EB;
+
+      --surface-secondary: #222327;
+      --surface-secondary-foreground: #F3F1EB;
+
+      --surface-tertiary: #2A2B30;
+      --surface-tertiary-foreground: #F3F1EB;
+
+      --overlay: #191A1D;
+      --overlay-foreground: #F3F1EB;
+      --backdrop: rgba(0, 0, 0, 0.68);
+
+      --muted: #92939A;
+
+      --default: #222327;
+      --default-foreground: #F3F1EB;
+
+      --accent: #D6BD8A;
+      --accent-foreground: #14120E;
+
+      --field-background: #222327;
+      --field-foreground: #F3F1EB;
+      --field-placeholder: #686970;
+      --field-border: #303136;
+
+      --success: #4DB68A;
+      --success-foreground: #0D1C15;
+
+      --warning: #D9A05B;
+      --warning-foreground: #1F160A;
+
+      --danger: #D96B6B;
+      --danger-foreground: #200D0D;
+
+      --segment: #2A2B30;
+      --segment-foreground: #F3F1EB;
+
+      --border: #27282D;
+      --border-secondary: #303136;
+      --border-tertiary: #3C3D44;
+      --separator: #27282D;
+      --separator-secondary: #222327;
+      --focus: #D6BD8A;
+      --link: #F3F1EB;
+
+      --color-default: #222327;
+      --color-default-hover: #2A2B30;
+      --color-accent: #D6BD8A;
+      --color-accent-hover: #C4AA74;
+      --color-success: #4DB68A;
+      --color-success-hover: #3B9C73;
+      --color-warning: #D9A05B;
+      --color-warning-hover: #C28A46;
+      --color-danger: #D96B6B;
+      --color-danger-hover: #C05555;
+      --color-surface-hover: #1E1F23;
+
+      --color-default-soft: #222327;
+      --color-default-soft-hover: #2A2B30;
+      --color-accent-soft: #28241C;
+      --color-accent-soft-foreground: #D6BD8A;
+      --color-accent-soft-hover: #342E22;
+      --color-success-soft: #162921;
+      --color-success-soft-foreground: #4DB68A;
+      --color-success-soft-hover: #1D352B;
+      --color-warning-soft: #2A2218;
+      --color-warning-soft-foreground: #D9A05B;
+      --color-warning-soft-hover: #362B1D;
+      --color-danger-soft: #2A1919;
+      --color-danger-soft-foreground: #D96B6B;
+      --color-danger-soft-hover: #362020;
+
+      --color-surface-elevated: #222327;
+      --color-primary: #D6BD8A;
+      --color-on-primary: #14120E;
+      --color-border-strong: #303136;
+    }
+  }
+}

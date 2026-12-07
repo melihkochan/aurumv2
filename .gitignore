@@ -1,0 +1,14 @@
+node_modules/
+.expo/
+dist/
+web-build/
+*.log
+.env
+.env.local
+expo-env.d.ts
+src/uniwind-types.d.ts
+*.jks
+*.p8
+*.p12
+*.key
+.DS_Store

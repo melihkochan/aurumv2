@@ -1,0 +1,101 @@
+import '../src/lib/web-polyfills';
+import '../src/global.css';
+import {
+  Manrope_400Regular,
+  Manrope_500Medium,
+  Manrope_600SemiBold,
+  Manrope_700Bold,
+  Manrope_800ExtraBold,
+  useFonts,
+} from '@expo-google-fonts/manrope';
+import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { HeroUINativeProvider } from 'heroui-native';
+import React, { useEffect, useState } from 'react';
+import { View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Uniwind } from 'uniwind';
+import { DocumentPreviewModal } from '@/components/documents/DocumentPreviewModal';
+import { AddSheet } from '@/features/add/AddSheet';
+import { AccountSheet } from '@/features/add/AccountSheet';
+import { GoalSheet } from '@/features/add/GoalSheet';
+import { DebtPaymentSheet } from '@/features/debts/DebtPaymentSheet';
+import { DebtSheet } from '@/features/debts/DebtSheet';
+import { DocumentUploadSheet } from '@/features/documents/DocumentUploadSheet';
+import { ReportExportSheet } from '@/features/reports/ReportExportSheet';
+import { TxDetailSheet } from '@/features/transactions/TxDetailSheet';
+import { useMarketSync } from '@/lib/marketClient';
+import { useAuth } from '@/store/useAuth';
+import { aurumStore, useAurum } from '@/store/useAurum';
+import { useColors } from '@/theme/colors';
+
+function useHydrated() {
+  const [hydrated, setHydrated] = useState(aurumStore.persist.hasHydrated());
+  useEffect(() => {
+    const unsub = aurumStore.persist.onFinishHydration(() => setHydrated(true));
+    setHydrated(aurumStore.persist.hasHydrated());
+    return unsub;
+  }, []);
+  return hydrated;
+}
+
+export default function RootLayout() {
+  const [fontsLoaded] = useFonts({
+    Manrope_400Regular,
+    Manrope_500Medium,
+    Manrope_600SemiBold,
+    Manrope_700Bold,
+    Manrope_800ExtraBold,
+  });
+  const hydrated = useHydrated();
+  const theme = useAurum((s) => s.profile.theme);
+  const c = useColors();
+
+  useEffect(() => {
+    Uniwind.setTheme(theme);
+  }, [theme]);
+
+  useEffect(() => {
+    if (hydrated) {
+      aurumStore.getState().processRecurring();
+      void useAuth.getState().init();
+      void useMarketSync.getState().refresh(false);
+    }
+  }, [hydrated]);
+
+  if (!fontsLoaded || !hydrated) {
+    return <View className="flex-1 bg-background" />;
+  }
+
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <HeroUINativeProvider>
+          <View className="flex-1 bg-background">
+            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: 'fade' }}>
+              <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="piyasa" />
+              <Stack.Screen name="analiz" />
+              <Stack.Screen name="belgeler" />
+              <Stack.Screen name="notlar" />
+              <Stack.Screen name="bildirimler" />
+              <Stack.Screen name="ayarlar" />
+              <Stack.Screen name="giris" />
+            </Stack>
+            <AddSheet />
+            <GoalSheet />
+            <AccountSheet />
+            <DebtSheet />
+            <DebtPaymentSheet />
+            <TxDetailSheet />
+            <DocumentUploadSheet />
+            <DocumentPreviewModal />
+            <ReportExportSheet />
+            <StatusBar style={c.dark ? 'light' : 'dark'} />
+          </View>
+        </HeroUINativeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}

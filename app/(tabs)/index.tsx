@@ -1,0 +1,554 @@
+import { useRouter } from 'expo-router';
+import {
+  ArrowLeftRight,
+  BarChart3,
+  Bell,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  FileText,
+  FolderLock,
+  Plus,
+  RefreshCw,
+  Settings,
+  Sparkles,
+  TrendingUp,
+} from 'lucide-react-native';
+import React, { useMemo } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
+import { NetWorthAreaChart } from '@/components/charts/NetWorthAreaChart';
+import { Divider, TxRow } from '@/components/TxRow';
+import { AText } from '@/components/ui/AText';
+import { Money } from '@/components/ui/Money';
+import { DashboardHeader } from '@/components/ui/PageHeader';
+import { Panel } from '@/components/ui/Panel';
+import { EmptyCard, GoldButton, IconButton, ProgressBar, SecondaryButton } from '@/components/ui/Parts';
+import { Screen, SectionTitle } from '@/components/ui/Screen';
+import { TintIcon } from '@/components/ui/TintIcon';
+import { dayLabelTR, formatDateTR } from '@/domain/dates';
+import { cashflowHistory } from '@/domain/engine';
+import { ASSETS, ASSET_ORDER } from '@/domain/market';
+import { formatMoney } from '@/domain/money';
+import { useMarketSync } from '@/lib/marketClient';
+import { aurumStore, useAurum } from '@/store/useAurum';
+import { useDerived } from '@/store/useDerived';
+import { useUi } from '@/store/useUi';
+import { tintFor, useColors } from '@/theme/colors';
+import { RADIUS } from '@/theme/radius';
+import { SPACING } from '@/theme/spacing';
+
+function greeting(): string {
+  const h = new Date().getHours();
+  if (h < 6) return 'İyi geceler';
+  if (h < 12) return 'Günaydın';
+  if (h < 18) return 'İyi günler';
+  return 'İyi akşamlar';
+}
+
+export default function OzetScreen() {
+  const c = useColors();
+  const router = useRouter();
+  const name = useAurum((s) => s.profile.name);
+  const hidden = useAurum((s) => s.profile.hideBalances);
+  const transactions = useAurum((s) => s.transactions);
+  const categories = useAurum((s) => s.categories);
+  const accounts = useAurum((s) => s.accounts);
+  const documents = useAurum((s) => s.documents);
+  const prices = useAurum((s) => s.prices);
+  const priceSource = useAurum((s) => s.priceSource ?? 'sample');
+  const pricesUpdatedAt = useAurum((s) => s.pricesUpdatedAt);
+  const priceChanges = useAurum((s) => s.priceChanges ?? {});
+  const marketLoading = useMarketSync((s) => s.loading);
+  const refreshMarket = useMarketSync((s) => s.refresh);
+  const openAdd = useUi((s) => s.openAdd);
+  const openAccount = useUi((s) => s.openAccount);
+  const openTxDetail = useUi((s) => s.openTxDetail);
+  const d = useDerived();
+
+  const history = useMemo(() => cashflowHistory(transactions, d.month, 6), [transactions, d.month]);
+
+  const docCountByTx = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const doc of documents) {
+      if (doc.transactionId) {
+        map.set(doc.transactionId, (map.get(doc.transactionId) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [documents]);
+
+  const recent = useMemo(
+    () =>
+      [...transactions]
+        .filter((t) => t.status === 'done')
+        .sort((a, b) =>
+          a.occurredOn === b.occurredOn
+            ? b.createdAt.localeCompare(a.createdAt)
+            : b.occurredOn.localeCompare(a.occurredOn),
+        )
+        .slice(0, 5),
+    [transactions],
+  );
+
+  const empty = transactions.length === 0 && d.valued.length === 0;
+  const heldPnl = d.valued.reduce((s, h) => s + h.unrealizedPnlMinor, 0);
+  const topShares = d.expenseShares.slice(0, 3);
+  const hasAlert = d.upcoming.length > 0 || (d.cf.incomeMinor > 0 && d.cf.expenseMinor > d.cf.incomeMinor * 0.8);
+
+  const header = (
+    <DashboardHeader
+      title={name ? `${greeting()}, ${name}` : `Aurum · ${greeting()}`}
+      subtitle={formatDateTR(d.today)}
+      right={
+        <View style={{ flexDirection: 'row', gap: SPACING.sm }}>
+          <IconButton
+            accessibilityLabel={hidden ? 'Bakiyeleri göster' : 'Bakiyeleri gizle'}
+            onPress={() => aurumStore.getState().setProfile({ hideBalances: !hidden })}
+          >
+            {hidden ? <EyeOff size={17} color={c.text} strokeWidth={1.8} /> : <Eye size={17} color={c.text} strokeWidth={1.8} />}
+          </IconButton>
+          <IconButton
+            accessibilityLabel="Bildirimler"
+            badgeDot={hasAlert}
+            onPress={() => router.push('/bildirimler')}
+          >
+            <Bell size={17} color={c.text} strokeWidth={1.8} />
+          </IconButton>
+          <IconButton accessibilityLabel="Ayarlar" onPress={() => router.push('/ayarlar')}>
+            <Settings size={17} color={c.text} strokeWidth={1.8} />
+          </IconButton>
+        </View>
+      }
+    />
+  );
+
+  return (
+    <Screen header={header}>
+      {/* Hero Net Varlık + Şampanya Altın Performans Grafiği */}
+      <View style={{ gap: SPACING.base, paddingTop: SPACING.xs }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: SPACING.md }}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Money minor={d.nw.totalMinor} size={40} weight="bold" />
+            <AText weight="medium" muted style={{ fontSize: 13 }}>
+              Toplam net varlık
+            </AText>
+          </View>
+          <IconButton accessibilityLabel="Hızlı işlem ekle" size={40} onPress={() => openAdd('expense')}>
+            <Plus size={18} color={c.text} strokeWidth={2} />
+          </IconButton>
+        </View>
+
+        {!empty ? <NetWorthAreaChart currentNetWorthMinor={d.nw.totalMinor} history={history} hidden={hidden} /> : null}
+
+        <View
+          style={{
+            flexDirection: 'row',
+            borderTopWidth: 1,
+            borderBottomWidth: 1,
+            borderColor: c.border,
+            paddingVertical: SPACING.md,
+          }}
+        >
+          <View style={{ flex: 1, gap: 3, paddingRight: SPACING.sm }}>
+            <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+              Nakit
+            </AText>
+            <Money minor={d.nw.liquidMinor} size={14} weight="semibold" decimals={false} />
+          </View>
+          <View style={{ width: 1, backgroundColor: c.border, marginVertical: 2 }} />
+          <View style={{ flex: 1, gap: 3, paddingHorizontal: SPACING.md }}>
+            <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+              Altın &amp; Döviz
+            </AText>
+            <Money minor={d.nw.assetsMinor} size={14} weight="semibold" decimals={false} />
+          </View>
+          <View style={{ width: 1, backgroundColor: c.border, marginVertical: 2 }} />
+          <View style={{ flex: 1, gap: 3, paddingLeft: SPACING.md }}>
+            <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+              Kâr / Zarar
+            </AText>
+            <Money minor={heldPnl} size={14} weight="semibold" tone="auto" signed decimals={false} />
+          </View>
+        </View>
+      </View>
+
+      {/* İlk Açılış Boş Durum */}
+      {empty ? (
+        <EmptyCard
+          title="Aurum’a hoş geldin"
+          text="İlk hesabını açarak ya da bir işlem ekleyerek başla. İstersen örnek veriyle tüm ekranları inceleyebilirsin."
+        >
+          <View style={{ gap: SPACING.sm }}>
+            <GoldButton label="İlk işlemi ekle" onPress={() => openAdd('income')} />
+            <SecondaryButton label="İlk hesabı ekle" onPress={openAccount} />
+            <GoldButton
+              label="Örnek veriyle dene"
+              variant="soft"
+              icon={<Sparkles size={15} color={c.gold} />}
+              onPress={() => aurumStore.getState().loadSample()}
+            />
+          </View>
+        </EmptyCard>
+      ) : null}
+
+      {/* Bu Ay Özeti */}
+      <View style={{ gap: SPACING.sm }}>
+        <SectionTitle
+          title="Bu ay"
+          right={
+            <Pressable onPress={() => router.push('/analiz')} style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+              <AText weight="semibold" style={{ fontSize: 12.5, color: c.gold }}>
+                Analiz
+              </AText>
+              <ChevronRight size={14} color={c.gold} />
+            </Pressable>
+          }
+        />
+        <Panel padding={SPACING.base} gap={SPACING.md}>
+          <View style={{ flexDirection: 'row' }}>
+            <View style={{ flex: 1, gap: 4, paddingRight: SPACING.sm }}>
+              <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                Gelir
+              </AText>
+              <Money minor={d.cf.incomeMinor} size={16} weight="bold" tone="pos" decimals={false} />
+            </View>
+            <View style={{ width: 1, backgroundColor: c.border, marginVertical: 2 }} />
+            <View style={{ flex: 1, gap: 4, paddingHorizontal: SPACING.md }}>
+              <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                Gider
+              </AText>
+              <Money minor={d.cf.expenseMinor} size={16} weight="bold" tone="neg" decimals={false} />
+            </View>
+            <View style={{ width: 1, backgroundColor: c.border, marginVertical: 2 }} />
+            <View style={{ flex: 1, gap: 4, paddingLeft: SPACING.md }}>
+              <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                Net
+              </AText>
+              <Money minor={d.cf.netMinor} size={16} weight="bold" tone="auto" signed decimals={false} />
+            </View>
+          </View>
+
+          <ProgressBar
+            value={d.cf.incomeMinor > 0 ? d.cf.expenseMinor / d.cf.incomeMinor : 0}
+            color={d.cf.expenseMinor > d.cf.incomeMinor ? c.neg : c.gold}
+            height={5}
+          />
+
+          {d.projection.expenseMinor > 0 || d.projection.incomeMinor > 0 ? (
+            <AText weight="medium" muted style={{ fontSize: 12 }}>
+              Ay sonuna kadar beklenen: {formatMoney(d.projection.incomeMinor, { decimals: false, hidden })} gelir ·{' '}
+              {formatMoney(d.projection.expenseMinor, { decimals: false, hidden })} gider
+            </AText>
+          ) : null}
+        </Panel>
+      </View>
+
+      {/* Bağlamsal Hızlı Kısayollar */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: SPACING.sm, paddingRight: 16 }}>
+        <Pressable
+          onPress={() => router.push('/belgeler')}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 13,
+            paddingVertical: 9,
+            borderRadius: RADIUS.pill,
+            backgroundColor: c.surface,
+            borderWidth: 1,
+            borderColor: documents.length > 0 ? c.goldBorder : c.border,
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
+          <FolderLock size={14} color={c.gold} strokeWidth={1.9} />
+          <AText weight="semibold" style={{ fontSize: 12.5 }}>
+            Belgeler{documents.length > 0 ? ` (${documents.length})` : ''}
+          </AText>
+        </Pressable>
+
+        <Pressable
+          onPress={() => router.push('/kasa?tab=debts')}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 13,
+            paddingVertical: 9,
+            borderRadius: RADIUS.pill,
+            backgroundColor: c.surface,
+            borderWidth: 1,
+            borderColor: d.debtTotals.activeCount > 0 ? c.goldBorder : c.border,
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
+          <ArrowLeftRight size={14} color={c.gold} strokeWidth={1.9} />
+          <AText weight="semibold" style={{ fontSize: 12.5 }}>
+            Borçlar{d.debtTotals.activeCount > 0 ? ` (${d.debtTotals.activeCount})` : ''}
+          </AText>
+        </Pressable>
+
+        <Pressable
+          onPress={() => router.push('/analiz')}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 13,
+            paddingVertical: 9,
+            borderRadius: RADIUS.pill,
+            backgroundColor: c.surface,
+            borderWidth: 1,
+            borderColor: c.border,
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
+          <BarChart3 size={14} color={c.pos} strokeWidth={1.9} />
+          <AText weight="semibold" style={{ fontSize: 12.5 }}>
+            Analiz
+          </AText>
+        </Pressable>
+
+        <Pressable
+          onPress={() => router.push('/piyasa')}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 13,
+            paddingVertical: 9,
+            borderRadius: RADIUS.pill,
+            backgroundColor: c.surface,
+            borderWidth: 1,
+            borderColor: c.border,
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
+          <TrendingUp size={14} color={c.gold} strokeWidth={1.9} />
+          <AText weight="semibold" style={{ fontSize: 12.5 }}>
+            Piyasa
+          </AText>
+        </Pressable>
+
+        <Pressable
+          onPress={() => router.push('/notlar')}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 13,
+            paddingVertical: 9,
+            borderRadius: RADIUS.pill,
+            backgroundColor: c.surface,
+            borderWidth: 1,
+            borderColor: c.border,
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
+          <FileText size={14} color={c.muted} strokeWidth={1.9} />
+          <AText weight="semibold" style={{ fontSize: 12.5 }}>
+            Notlar
+          </AText>
+        </Pressable>
+      </ScrollView>
+
+      {/* Piyasa Şeridi */}
+      <View style={{ gap: SPACING.sm }}>
+        <SectionTitle
+          title="Piyasa"
+          right={
+            <Pressable
+              onPress={() => void refreshMarket(true)}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                paddingHorizontal: 9,
+                paddingVertical: 4,
+                borderRadius: RADIUS.pill,
+                backgroundColor: priceSource === 'live' ? c.goldSoft : c.surface2,
+                borderWidth: 1,
+                borderColor: priceSource === 'live' ? c.goldBorder : c.border,
+                opacity: pressed ? 0.72 : 1,
+              })}
+            >
+              <RefreshCw size={11} color={priceSource === 'live' ? c.gold : c.muted} strokeWidth={2.1} />
+              <AText
+                weight="semibold"
+                tabular
+                style={{ fontSize: 11, color: priceSource === 'live' ? c.gold : c.muted }}
+              >
+                {marketLoading
+                  ? 'Güncelleniyor...'
+                  : priceSource === 'live' && pricesUpdatedAt
+                    ? `Canlı · ${new Date(pricesUpdatedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`
+                    : 'Örnek fiyat · Yenile'}
+              </AText>
+            </Pressable>
+          }
+        />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: SPACING.sm, paddingRight: 16 }}>
+          {ASSET_ORDER.map((k) => {
+            const chg = priceChanges[k];
+            const hasChg = typeof chg === 'number' && Number.isFinite(chg) && chg !== 0;
+            const isUp = (chg ?? 0) > 0;
+            return (
+              <Pressable
+                key={k}
+                onPress={() => router.push({ pathname: '/piyasa', params: { asset: k } })}
+                style={({ pressed }) => ({ opacity: pressed ? 0.78 : 1 })}
+              >
+                <Panel padding={12} gap={4} style={{ minWidth: 122 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                    <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                      {ASSETS[k].short}
+                    </AText>
+                    {hasChg ? (
+                      <AText
+                        weight="semibold"
+                        tabular
+                        style={{ fontSize: 10.5, color: isUp ? c.pos : c.neg }}
+                      >
+                        {`${isUp ? '+' : ''}${chg.toFixed(2).replace('.', ',')}%`}
+                      </AText>
+                    ) : null}
+                  </View>
+                  <AText weight="bold" tabular style={{ fontSize: 15 }}>
+                    {formatMoney(prices[k] ?? 0, { decimals: k === 'usd' || k === 'eur' })}
+                  </AText>
+                </Panel>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* Harcama Dağılımı Özeti */}
+      {topShares.length > 0 ? (
+        <View style={{ gap: SPACING.sm }}>
+          <SectionTitle
+            title="Harcama dağılımı"
+            right={
+              <Pressable onPress={() => router.push('/analiz')} style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                <AText weight="semibold" style={{ fontSize: 12.5, color: c.gold }}>
+                  Detay
+                </AText>
+                <ChevronRight size={14} color={c.gold} />
+              </Pressable>
+            }
+          />
+          <Panel gap={SPACING.md}>
+            {topShares.map((s) => (
+              <View key={s.categoryId} style={{ gap: 6 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <AText weight="semibold" style={{ fontSize: 13 }}>
+                    {s.name}
+                  </AText>
+                  <AText weight="semibold" tabular style={{ fontSize: 12.5 }}>
+                    %{Math.round(s.share * 100)} · {formatMoney(s.amountMinor, { decimals: false, hidden })}
+                  </AText>
+                </View>
+                <ProgressBar value={s.share} color={tintFor(s.categoryId)} height={5} />
+              </View>
+            ))}
+          </Panel>
+        </View>
+      ) : null}
+
+      {/* Borç & Alacak Özeti */}
+      {d.debtTotals.activeCount > 0 ? (
+        <Panel onPress={() => router.push('/kasa?tab=debts')} gap={10}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <AText weight="bold" style={{ fontSize: 14 }}>
+              Borç &amp; Alacak ({d.debtTotals.activeCount})
+            </AText>
+            <AText weight="semibold" style={{ fontSize: 12.5, color: c.gold }}>
+              Kasada aç →
+            </AText>
+          </View>
+          <View style={{ flexDirection: 'row' }}>
+            <View style={{ flex: 1, gap: 2, paddingRight: SPACING.md }}>
+              <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                Kalan borç
+              </AText>
+              <Money minor={d.debtTotals.totalOweTryMinor} tone="neg" size={16} weight="bold" decimals={false} />
+            </View>
+            <View style={{ width: 1, backgroundColor: c.border, marginVertical: 2 }} />
+            <View style={{ flex: 1, gap: 2, paddingLeft: SPACING.base }}>
+              <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                Alacak
+              </AText>
+              <Money minor={d.debtTotals.totalOwedTryMinor} tone="pos" size={16} weight="bold" decimals={false} />
+            </View>
+          </View>
+        </Panel>
+      ) : null}
+
+      {/* Yaklaşan Ödemeler */}
+      {d.upcoming.length > 0 ? (
+        <View style={{ gap: SPACING.sm }}>
+          <SectionTitle title="Yaklaşan ödemeler" />
+          <Panel padding={4}>
+            {d.upcoming.slice(0, 4).map((u, i) => (
+              <View key={`${u.rule.id}-${u.date}`} style={{ paddingHorizontal: SPACING.md }}>
+                {i > 0 ? <Divider /> : null}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md, paddingVertical: 11 }}>
+                  <TintIcon name={u.rule.kind === 'income' ? 'Banknote' : 'Repeat'} colorKey={u.rule.categoryId ?? u.rule.kind} />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <AText weight="semibold" style={{ fontSize: 14 }} numberOfLines={1}>
+                      {u.rule.name}
+                    </AText>
+                    <AText weight="medium" muted style={{ fontSize: 12 }}>
+                      {dayLabelTR(u.date, d.today)}
+                      {u.installmentLabel ? ` · ${u.installmentLabel} taksit` : ''}
+                    </AText>
+                  </View>
+                  <Money
+                    minor={u.rule.kind === 'income' ? u.rule.amountMinor : -u.rule.amountMinor}
+                    signed={u.rule.kind === 'income'}
+                    tone="auto"
+                    weight="bold"
+                    size={14}
+                  />
+                </View>
+              </View>
+            ))}
+          </Panel>
+        </View>
+      ) : null}
+
+      {/* Son İşlemler */}
+      {recent.length > 0 ? (
+        <View style={{ gap: SPACING.sm }}>
+          <SectionTitle
+            title="Son işlemler"
+            right={
+              <Pressable onPress={() => router.push('/islemler')} style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                <AText weight="semibold" style={{ fontSize: 12.5, color: c.gold }}>
+                  Tümü
+                </AText>
+                <ChevronRight size={14} color={c.gold} />
+              </Pressable>
+            }
+          />
+          <Panel padding={4}>
+            {recent.map((t, i) => (
+              <View key={t.id} style={{ paddingHorizontal: SPACING.md }}>
+                {i > 0 ? <Divider /> : null}
+                <Pressable onPress={() => openTxDetail(t.id)} style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}>
+                  <TxRow
+                    tx={t}
+                    categories={categories}
+                    accounts={accounts}
+                    today={d.today}
+                    showDay
+                    attachmentCount={docCountByTx.get(t.id) ?? 0}
+                  />
+                </Pressable>
+              </View>
+            ))}
+          </Panel>
+        </View>
+      ) : null}
+    </Screen>
+  );
+}

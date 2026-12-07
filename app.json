@@ -1,0 +1,71 @@
+{
+  "expo": {
+    "name": "Aurum",
+    "slug": "aurum",
+    "version": "2.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "aurum",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#101113"
+    },
+    "androidStatusBar": {
+      "backgroundColor": "#101113",
+      "translucent": true
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.melihkochan.aurum",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Aurum, bakiyelerini ve belgelerini korumak için Face ID kullanır.",
+        "NSCameraUsageDescription": "Aurum, makbuz, fiş ve maaş bordrosu fotoğrafı çekmek için kamerayı kullanır.",
+        "NSPhotoLibraryUsageDescription": "Aurum, galeriden belge ve makbuz görseli seçmek için fotoğraf arşivine erişir."
+      }
+    },
+    "android": {
+      "package": "com.melihkochan.aurum",
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#101113"
+      },
+      "permissions": [
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT",
+        "CAMERA"
+      ]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Aurum, bakiyelerini korumak için Face ID kullanır."
+        }
+      ],
+      [
+        "expo-document-picker",
+        {
+          "iCloudContainerEnvironment": "Production"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Aurum, belge veya fiş seçmek için fotoğraflarına erişir.",
+          "cameraPermission": "Aurum, belge veya fiş çekmek için kameranı kullanır."
+        }
+      ],
+      "expo-sharing"
+    ]
+  }
+}
