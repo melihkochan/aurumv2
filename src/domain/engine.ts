@@ -40,26 +40,28 @@ export function accountBalances(
 
   for (const tx of txs) {
     if (tx.status !== 'done') continue;
+    const amt = Math.max(0, tx.amountMinor);
     if (tx.kind === 'income') {
-      if (tx.accountId in balances) balances[tx.accountId]! += tx.amountMinor;
+      if (tx.accountId in balances) balances[tx.accountId]! += amt;
     } else if (tx.kind === 'expense') {
-      if (tx.accountId in balances) balances[tx.accountId]! -= tx.amountMinor;
+      if (tx.accountId in balances) balances[tx.accountId]! -= amt;
     } else if (tx.kind === 'transfer') {
-      if (tx.accountId in balances) balances[tx.accountId]! -= tx.amountMinor;
-      if (tx.toAccountId && tx.toAccountId in balances) balances[tx.toAccountId]! += tx.amountMinor;
+      if (tx.accountId in balances) balances[tx.accountId]! -= amt;
+      if (tx.toAccountId && tx.toAccountId in balances) balances[tx.toAccountId]! += amt;
     }
   }
 
   for (const lot of lots) {
     if (!lot.fundingAccountId || !(lot.fundingAccountId in balances)) continue;
-    const total = lotTotalMinor(lot);
+    const total = Math.max(0, lotTotalMinor(lot));
     balances[lot.fundingAccountId]! += lot.side === 'sell' ? total : -total;
   }
 
   for (const debt of debts) {
     for (const p of debt.payments) {
       if (!p.fundingAccountId || !(p.fundingAccountId in balances)) continue;
-      balances[p.fundingAccountId]! += debt.direction === 'owed' ? p.totalPaidMinor : -p.totalPaidMinor;
+      const paid = Math.max(0, p.totalPaidMinor);
+      balances[p.fundingAccountId]! += debt.direction === 'owed' ? paid : -paid;
     }
   }
 
@@ -149,28 +151,62 @@ export function valueHoldings(holdings: readonly Holding[], prices: PriceMap): V
 
 export interface NetWorth {
   liquidMinor: number;
+  cashAssetsMinor: number;
+  cardDebtMinor: number;
   assetsMinor: number;
+  debtsPayableMinor: number;
+  receivablesMinor: number;
+  grossAssetsMinor: number;
+  totalLiabilitiesMinor: number;
   totalMinor: number;
 }
 
-/** Döviz hesaplarını TRY'ye çevirerek toplar. */
+/**
+ * Döviz hesaplarını TRY'ye çevirir; kredi kartı borçlarını, verilen/alınan borçları
+ * ve altın/döviz portföyünü kapsayan net varlığı hesaplar.
+ */
 export function netWorth(
   accounts: readonly Account[],
   balances: Record<string, number>,
   valued: readonly ValuedHolding[],
   prices: PriceMap,
+  debts: readonly DebtRecord[] = [],
 ): NetWorth {
   let liquidMinor = 0;
+  let cashAssetsMinor = 0;
+  let cardDebtMinor = 0;
+
   for (const a of accounts) {
     const bal = balances[a.id] ?? 0;
-    if (a.currency === 'TRY') liquidMinor += bal;
-    else {
-      const rate = prices[a.currency === 'USD' ? 'usd' : 'eur'] ?? 0;
-      liquidMinor += Math.round((bal / 100) * rate);
-    }
+    const tryMinor =
+      a.currency === 'TRY'
+        ? bal
+        : Math.round((bal / 100) * (prices[a.currency === 'USD' ? 'usd' : 'eur'] ?? 0));
+    liquidMinor += tryMinor;
+    if (tryMinor >= 0) cashAssetsMinor += tryMinor;
+    else cardDebtMinor += Math.abs(tryMinor);
   }
+
   const assetsMinor = valued.reduce((s, h) => s + h.marketValueMinor, 0);
-  return { liquidMinor, assetsMinor, totalMinor: liquidMinor + assetsMinor };
+  const debtTotals = summarizeAllDebts(debts, prices);
+  const debtsPayableMinor = debtTotals.totalOweTryMinor;
+  const receivablesMinor = debtTotals.totalOwedTryMinor;
+
+  const grossAssetsMinor = cashAssetsMinor + assetsMinor + receivablesMinor;
+  const totalLiabilitiesMinor = cardDebtMinor + debtsPayableMinor;
+  const totalMinor = grossAssetsMinor - totalLiabilitiesMinor;
+
+  return {
+    liquidMinor,
+    cashAssetsMinor,
+    cardDebtMinor,
+    assetsMinor,
+    debtsPayableMinor,
+    receivablesMinor,
+    grossAssetsMinor,
+    totalLiabilitiesMinor,
+    totalMinor,
+  };
 }
 
 /* ------------------------------------------------------------------ */

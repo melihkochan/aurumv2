@@ -1,11 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { CalendarClock, ChevronDown, ChevronRight, ChevronUp, Info, Plus, RefreshCw, Trash2 } from 'lucide-react-native';
+import { CalendarClock, ChevronDown, ChevronRight, ChevronUp, Plus, RefreshCw, Trash2 } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { AccountCard } from '@/components/AccountCard';
 import { Divider, TxRow } from '@/components/TxRow';
 import { AText } from '@/components/ui/AText';
 import { Chip, ChipRow, Segmented } from '@/components/ui/Controls';
+import { LiveDot } from '@/components/ui/LiveDot';
 import { Money } from '@/components/ui/Money';
 import { HeaderActionPill, MainSectionHeader } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
@@ -51,7 +52,6 @@ export default function KasaScreen() {
   const priceChanges = useAurum((s) => s.priceChanges ?? {});
   const marketLoading = useMarketSync((s) => s.loading);
   const marketError = useMarketSync((s) => s.error);
-  const marketProvider = useMarketSync((s) => s.providerName);
   const refreshMarket = useMarketSync((s) => s.refresh);
   const hidden = useAurum((s) => s.profile.hideBalances);
   const openAdd = useUi((s) => s.openAdd);
@@ -332,11 +332,13 @@ export default function KasaScreen() {
           <Panel elevated padding={12} gap={10}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-                <Info size={14} color={c.gold} />
-                <AText weight="semibold" style={{ fontSize: 12.5, color: c.gold }} numberOfLines={1}>
-                  {priceSource === 'live'
-                    ? `Canlı Piyasa (${marketProvider ?? 'Trunçgil'})`
-                    : 'Referans Fiyatlar (Örnek Kur)'}
+                <LiveDot active={priceSource === 'live'} size={7} />
+                <AText
+                  weight="semibold"
+                  style={{ fontSize: 12.5, color: priceSource === 'live' ? c.text : c.gold }}
+                  numberOfLines={1}
+                >
+                  {priceSource === 'live' ? 'Canlı Piyasa' : 'Referans Fiyatlar'}
                 </AText>
               </View>
               <Pressable

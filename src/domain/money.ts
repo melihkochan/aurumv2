@@ -6,9 +6,34 @@ export const CURRENCY_SYMBOL: Record<Currency, string> = {
   EUR: '€',
 };
 
-/** "12,50" → 1250 (kuruş). Geçersizse 0. */
+/**
+ * "12,50" veya mobil klavyeden "12.50" → 1250 (kuruş).
+ * Türkçe binlik ayırıcı ("1.250", "1.250,50") ile ondalık noktayı ayırt eder. Geçersizse 0.
+ */
 export function parseAmountToMinor(input: string): number {
-  const cleaned = input.replace(/\s/g, '').replace(/\./g, '').replace(',', '.');
+  let cleaned = input.replace(/[\s₺$€]/g, '');
+  if (!cleaned) return 0;
+
+  const hasComma = cleaned.includes(',');
+  const hasDot = cleaned.includes('.');
+
+  if (hasComma && hasDot) {
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    cleaned = cleaned.replace(',', '.');
+  } else if (hasDot) {
+    // Tek nokta ve 1-2 ondalık basamak varsa ("125.50", "51.5") ondalık kabul et,
+    // aksi halde Türkçe binlik ayırıcı ("1.250", "12.500.000") olarak kaldır.
+    const singleDecimalDot = /^\d+\.\d{1,2}$/.test(cleaned);
+    if (!singleDecimalDot) {
+      cleaned = cleaned.replace(/\./g, '');
+    }
+  }
+
   const n = Number(cleaned);
   if (!Number.isFinite(n) || n < 0) return 0;
   return Math.round(n * 100);

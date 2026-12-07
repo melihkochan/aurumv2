@@ -29,7 +29,7 @@ export function useDerived() {
     const balances = accountBalances(accounts, transactions, lots, debts);
     const holdings = computeHoldings(lots);
     const valued = valueHoldings(holdings, prices);
-    const nw = netWorth(accounts, balances, valued, prices);
+    const nw = netWorth(accounts, balances, valued, prices, debts);
     const cf = monthlyCashflow(transactions, month);
     const expenseShares = categoryBreakdown(transactions, categories, month, 'expense');
     const upcoming = upcomingRecurring(recurring, today, 31);

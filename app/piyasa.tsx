@@ -5,6 +5,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { MarketHistoryChart } from '@/components/charts/MarketHistoryChart';
 import { AText } from '@/components/ui/AText';
 import { Segmented } from '@/components/ui/Controls';
+import { LiveDot } from '@/components/ui/LiveDot';
 import { Money } from '@/components/ui/Money';
 import { DetailPageHeader } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
@@ -183,9 +184,12 @@ export default function PiyasaScreen() {
             <AText weight="bold" style={{ fontSize: 17 }}>
               {meta.name}
             </AText>
-            <AText weight="medium" muted style={{ fontSize: 12 }}>
-              {meta.detail} · {priceSource === 'live' ? 'Canlı kur' : 'Örnek kur'}
-            </AText>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <LiveDot active={priceSource === 'live'} size={6} />
+              <AText weight="medium" muted style={{ fontSize: 12 }}>
+                {meta.detail} · {priceSource === 'live' ? 'Canlı kur' : 'Örnek kur'}
+              </AText>
+            </View>
           </View>
           <View
             style={{

@@ -11,87 +11,87 @@
 @layer theme {
   :root {
     @variant light {
-      /* Cream + Champagne Gold */
-      --background: #F5F2EA;
-      --foreground: #22221F;
+      /* Desert Sand + Antique Gold (High Contrast) */
+      --background: #F7EFE2;
+      --foreground: #3E2A1F;
 
-      --surface: #FFFEFA;
-      --surface-foreground: #22221F;
+      --surface: #FFFBF4;
+      --surface-foreground: #3E2A1F;
 
-      --surface-secondary: #EDE9DF;
-      --surface-secondary-foreground: #22221F;
+      --surface-secondary: #EFE3D0;
+      --surface-secondary-foreground: #3E2A1F;
 
-      --surface-tertiary: #E2DDD0;
-      --surface-tertiary-foreground: #22221F;
+      --surface-tertiary: #E4D2B8;
+      --surface-tertiary-foreground: #3E2A1F;
 
-      --overlay: #FFFEFA;
-      --overlay-foreground: #22221F;
-      --backdrop: rgba(34, 34, 31, 0.35);
+      --overlay: #FFFBF4;
+      --overlay-foreground: #3E2A1F;
+      --backdrop: rgba(62, 42, 31, 0.38);
 
-      --muted: #77766F;
+      --muted: #6B4426;
 
-      --default: #EDE9DF;
-      --default-foreground: #22221F;
+      --default: #EFE3D0;
+      --default-foreground: #3E2A1F;
 
-      --accent: #A9874F;
-      --accent-foreground: #FFFEFA;
+      --accent: #9A5F31;
+      --accent-foreground: #FFFBF4;
 
-      --field-background: #EDE9DF;
-      --field-foreground: #22221F;
-      --field-placeholder: #96948B;
-      --field-border: #E4DFD4;
+      --field-background: #EFE3D0;
+      --field-foreground: #3E2A1F;
+      --field-placeholder: #87674D;
+      --field-border: #DFCEB8;
 
-      --success: #2E8B67;
-      --success-foreground: #FFFEFA;
+      --success: #1E7A56;
+      --success-foreground: #FFFBF4;
 
-      --warning: #B87D2F;
-      --warning-foreground: #FFFEFA;
+      --warning: #9E631D;
+      --warning-foreground: #FFFBF4;
 
-      --danger: #C24D4D;
-      --danger-foreground: #FFFEFA;
+      --danger: #B83B3B;
+      --danger-foreground: #FFFBF4;
 
-      --segment: #FFFEFA;
-      --segment-foreground: #22221F;
+      --segment: #FFFBF4;
+      --segment-foreground: #3E2A1F;
 
-      --border: #E4DFD4;
-      --border-secondary: #D4CEC0;
-      --border-tertiary: #C4BDB0;
-      --separator: #E4DFD4;
-      --separator-secondary: #EAE5DA;
-      --focus: #A9874F;
-      --link: #22221F;
+      --border: #DFCEB8;
+      --border-secondary: #C9B294;
+      --border-tertiary: #B69A78;
+      --separator: #DFCEB8;
+      --separator-secondary: #E8DBC8;
+      --focus: #9A5F31;
+      --link: #3E2A1F;
 
-      --color-default: #EDE9DF;
-      --color-default-hover: #E2DDD0;
-      --color-accent: #A9874F;
-      --color-accent-hover: #8F703E;
-      --color-success: #2E8B67;
-      --color-success-hover: #257355;
-      --color-warning: #B87D2F;
-      --color-warning-hover: #996625;
-      --color-danger: #C24D4D;
-      --color-danger-hover: #A83E3E;
-      --color-surface-hover: #F2EEE4;
+      --color-default: #EFE3D0;
+      --color-default-hover: #E4D2B8;
+      --color-accent: #9A5F31;
+      --color-accent-hover: #7D4B24;
+      --color-success: #1E7A56;
+      --color-success-hover: #176043;
+      --color-warning: #9E631D;
+      --color-warning-hover: #825016;
+      --color-danger: #B83B3B;
+      --color-danger-hover: #962D2D;
+      --color-surface-hover: #F4E9D8;
 
-      --color-default-soft: #EDE9DF;
-      --color-default-soft-hover: #E2DDD0;
-      --color-accent-soft: #F3EAD9;
-      --color-accent-soft-foreground: #785C31;
-      --color-accent-soft-hover: #EADBBF;
-      --color-success-soft: #E0F2EA;
-      --color-success-soft-foreground: #1E6147;
-      --color-success-soft-hover: #CBE9DC;
-      --color-warning-soft: #F7ECDC;
-      --color-warning-soft-foreground: #85571E;
-      --color-warning-soft-hover: #EFDDBF;
-      --color-danger-soft: #F9E3E3;
-      --color-danger-soft-foreground: #8F3232;
-      --color-danger-soft-hover: #F3CCCC;
+      --color-default-soft: #EFE3D0;
+      --color-default-soft-hover: #E4D2B8;
+      --color-accent-soft: #F4D9B6;
+      --color-accent-soft-foreground: #6B4426;
+      --color-accent-soft-hover: #E9C79C;
+      --color-success-soft: #D9EFE5;
+      --color-success-soft-foreground: #15593E;
+      --color-success-soft-hover: #C2E5D5;
+      --color-warning-soft: #F7E8D0;
+      --color-warning-soft-foreground: #734612;
+      --color-warning-soft-hover: #EED5AE;
+      --color-danger-soft: #F7DADA;
+      --color-danger-soft-foreground: #872626;
+      --color-danger-soft-hover: #F0C2C2;
 
-      --color-surface-elevated: #EDE9DF;
-      --color-primary: #A9874F;
-      --color-on-primary: #FFFEFA;
-      --color-border-strong: #D4CEC0;
+      --color-surface-elevated: #EFE3D0;
+      --color-primary: #9A5F31;
+      --color-on-primary: #FFFBF4;
+      --color-border-strong: #C9B294;
     }
 
     @variant dark {

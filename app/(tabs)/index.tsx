@@ -20,6 +20,7 @@ import { NetWorthAreaChart } from '@/components/charts/NetWorthAreaChart';
 import { Divider, TxRow } from '@/components/TxRow';
 import { AText } from '@/components/ui/AText';
 import { Money } from '@/components/ui/Money';
+import { LiveDot } from '@/components/ui/LiveDot';
 import { DashboardHeader } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
 import { EmptyCard, GoldButton, IconButton, ProgressBar, SecondaryButton } from '@/components/ui/Parts';
@@ -131,6 +132,7 @@ export default function OzetScreen() {
             <Money minor={d.nw.totalMinor} size={40} weight="bold" />
             <AText weight="medium" muted style={{ fontSize: 13 }}>
               Toplam net varlık
+              {d.nw.debtsPayableMinor > 0 || d.nw.receivablesMinor > 0 ? ' · Borç & alacak dahil' : ''}
             </AText>
           </View>
           <IconButton accessibilityLabel="Hızlı işlem ekle" size={40} onPress={() => openAdd('expense')}>
@@ -371,7 +373,7 @@ export default function OzetScreen() {
                 opacity: pressed ? 0.72 : 1,
               })}
             >
-              <RefreshCw size={11} color={priceSource === 'live' ? c.gold : c.muted} strokeWidth={2.1} />
+              <LiveDot active={priceSource === 'live'} size={6} />
               <AText
                 weight="semibold"
                 tabular
@@ -383,6 +385,7 @@ export default function OzetScreen() {
                     ? `Canlı · ${new Date(pricesUpdatedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`
                     : 'Örnek fiyat · Yenile'}
               </AText>
+              <RefreshCw size={10.5} color={priceSource === 'live' ? c.gold : c.muted} strokeWidth={2.1} />
             </Pressable>
           }
         />
