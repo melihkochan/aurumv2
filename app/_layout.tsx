@@ -10,7 +10,7 @@ import {
 } from '@expo-google-fonts/manrope';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { HeroUINativeProvider } from 'heroui-native';
+import { HeroUINativeProviderRaw as HeroUINativeProvider } from 'heroui-native/provider-raw';
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
