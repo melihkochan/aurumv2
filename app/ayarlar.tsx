@@ -63,7 +63,17 @@ export default function AyarlarScreen() {
                 </AText>
                 <AText weight="medium" muted style={{ fontSize: 12 }}>
                   {auth.user
-                    ? 'Oturum açık · Bulut eşitleme hazır'
+                    ? auth.syncStatus === 'syncing'
+                      ? 'Bulutla eşitleniyor...'
+                      : auth.syncStatus === 'error'
+                        ? 'Eşitleme hatası · Dokunup kontrol et'
+                        : auth.syncStatus === 'offline'
+                          ? 'Çevrimdışı · Bağlanınca eşitlenir'
+                          : auth.pendingChanges
+                            ? 'Bekleyen değişiklikler eşitleniyor'
+                            : auth.lastSyncedAt
+                              ? `Otomatik eşitleme açık · Son: ${new Date(auth.lastSyncedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`
+                              : 'Oturum açık · Otomatik eşitleme hazır'
                     : auth.configured
                       ? 'Giriş yap veya kayıt ol'
                       : 'Yerel mod aktif (.env bekleniyor)'}

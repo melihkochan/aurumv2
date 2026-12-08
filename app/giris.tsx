@@ -1,4 +1,4 @@
-import { CheckCircle2, Cloud, KeyRound, LogOut, Mail, ShieldAlert, Trash2, UploadCloud } from 'lucide-react-native';
+import { CheckCircle2, Cloud, KeyRound, LogOut, Mail, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
@@ -29,6 +29,27 @@ export default function GirisScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const localSummary = useMemo(() => summarizeLocalData(storeState), [storeState]);
+
+  const syncSubtitle = useMemo(() => {
+    if (auth.syncStatus === 'syncing') return 'Bulutla eşitleniyor...';
+    if (auth.syncStatus === 'offline') {
+      return 'Çevrimdışı · Değişiklikler bağlantı gelince otomatik eşitlenir';
+    }
+    if (auth.syncStatus === 'error') {
+      return 'Eşitleme hatası · Verilerin cihazda güvende';
+    }
+    if (auth.pendingChanges) {
+      return 'Bekleyen değişiklik var · Birazdan buluta gönderilecek';
+    }
+    if (auth.lastSyncedAt) {
+      const time = new Date(auth.lastSyncedAt).toLocaleTimeString('tr-TR', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      return `Otomatik eşitleme açık · Son: ${time}`;
+    }
+    return 'Otomatik eşitleme hazır';
+  }, [auth.syncStatus, auth.pendingChanges, auth.lastSyncedAt]);
 
   const handleSubmit = async () => {
     auth.clearMessages();
@@ -91,14 +112,42 @@ export default function GirisScreen() {
                 <AText weight="medium" muted style={{ fontSize: 12.5 }}>
                   {auth.user.email}
                 </AText>
+                <AText
+                  weight="semibold"
+                  style={{
+                    fontSize: 11.5,
+                    color:
+                      auth.syncStatus === 'error'
+                        ? c.neg
+                        : auth.syncStatus === 'offline'
+                          ? c.warning
+                          : auth.syncStatus === 'synced'
+                            ? c.pos
+                            : c.gold,
+                  }}
+                >
+                  {syncSubtitle}
+                </AText>
               </View>
             </View>
 
+            {auth.error ? (
+              <AText weight="semibold" style={{ fontSize: 12.5, color: c.neg }}>
+                {auth.error}
+              </AText>
+            ) : null}
+
+            {auth.info ? (
+              <AText weight="semibold" style={{ fontSize: 12.5, color: c.pos }}>
+                {auth.info}
+              </AText>
+            ) : null}
+
             <GoldButton
-              label="Yerel Verileri Buluta Aktar"
-              loading={auth.loading && auth.syncStatus === 'syncing'}
-              icon={<UploadCloud size={16} color={c.onGold} />}
-              onPress={() => auth.migrateLocalToCloud()}
+              label={auth.syncStatus === 'syncing' ? 'Eşitleniyor...' : 'Şimdi Eşitle'}
+              loading={auth.syncStatus === 'syncing'}
+              icon={<RefreshCw size={16} color={c.onGold} />}
+              onPress={() => auth.syncNow()}
             />
 
             <SecondaryButton
@@ -239,7 +288,9 @@ export default function GirisScreen() {
               onPress={handleSubmit}
             />
 
-            {tab === 'signup' && auth.configured && email.trim() ? (
+            {(tab === 'signup' || (tab === 'signin' && auth.error?.includes('doğrulanmamış'))) &&
+            auth.configured &&
+            email.trim() ? (
               <Pressable onPress={() => auth.resendVerification(email)} style={{ alignItems: 'center', paddingVertical: 4 }}>
                 <AText weight="semibold" style={{ fontSize: 12, color: c.gold }}>
                   Doğrulama e-postasını tekrar gönder

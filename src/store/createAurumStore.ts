@@ -127,6 +127,7 @@ export interface AurumActions {
 
   loadSample: () => void;
   resetAll: () => void;
+  hydrateFromCloud: (next: AurumData) => void;
 }
 
 export type AurumState = AurumData & AurumActions;
@@ -137,6 +138,27 @@ let idCounter = 0;
 export function uid(prefix = 'id'): string {
   idCounter += 1;
   return `${prefix}_${Date.now().toString(36)}${idCounter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function extractAurumData(s: AurumData): AurumData {
+  return {
+    profile: s.profile,
+    accounts: s.accounts,
+    categories: s.categories,
+    transactions: s.transactions,
+    lots: s.lots,
+    recurring: s.recurring,
+    goals: s.goals,
+    goalContributions: s.goalContributions,
+    notes: s.notes,
+    debts: s.debts,
+    documents: s.documents,
+    prices: s.prices,
+    pricesUpdatedAt: s.pricesUpdatedAt,
+    priceSource: s.priceSource,
+    priceChanges: s.priceChanges,
+    priceBuying: s.priceBuying,
+  };
 }
 
 export function freshData(nowIso: string = new Date().toISOString()): AurumData {
@@ -405,6 +427,7 @@ export function createAurumStore(storage: StateStorage) {
           const keep = get().profile;
           set({ ...freshData(), profile: { ...keep } });
         },
+        hydrateFromCloud: (next) => set(extractAurumData(next)),
       }),
       {
         name: STORAGE_KEY,
@@ -422,24 +445,7 @@ export function createAurumStore(storage: StateStorage) {
           };
         },
         storage: createJSONStorage(() => storage),
-        partialize: (s): AurumData => ({
-          profile: s.profile,
-          accounts: s.accounts,
-          categories: s.categories,
-          transactions: s.transactions,
-          lots: s.lots,
-          recurring: s.recurring,
-          goals: s.goals,
-          goalContributions: s.goalContributions,
-          notes: s.notes,
-          debts: s.debts,
-          documents: s.documents,
-          prices: s.prices,
-          pricesUpdatedAt: s.pricesUpdatedAt,
-          priceSource: s.priceSource,
-          priceChanges: s.priceChanges,
-          priceBuying: s.priceBuying,
-        }),
+        partialize: (s): AurumData => extractAurumData(s),
       },
     ),
   );

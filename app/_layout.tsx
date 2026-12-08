@@ -28,6 +28,7 @@ import { ReportExportSheet } from '@/features/reports/ReportExportSheet';
 import { TxDetailSheet } from '@/features/transactions/TxDetailSheet';
 import { useMarketSync } from '@/lib/marketClient';
 import { configureNotifications } from '@/lib/notifications';
+import { startAutoSyncListeners } from '@/lib/supabase/autoSync';
 import { useAuth } from '@/store/useAuth';
 import { aurumStore, useAurum } from '@/store/useAurum';
 import { useColors } from '@/theme/colors';
@@ -62,6 +63,7 @@ export default function RootLayout() {
     if (hydrated) {
       configureNotifications();
       aurumStore.getState().processRecurring();
+      startAutoSyncListeners();
       void useAuth.getState().init();
       void useMarketSync.getState().refresh(false);
     }
