@@ -36,6 +36,7 @@ export function AccountSheet() {
   const [kind, setKind] = useState<AccountKind>('bank');
   const [currency, setCurrency] = useState<Currency>('TRY');
   const [opening, setOpening] = useState('');
+  const [creditLimit, setCreditLimit] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -45,11 +46,13 @@ export function AccountSheet() {
       setKind(editingAcc.kind);
       setCurrency(editingAcc.currency);
       setOpening(minorToInput(editingAcc.openingBalanceMinor));
+      setCreditLimit(editingAcc.creditLimitMinor ? minorToInput(editingAcc.creditLimitMinor) : '');
     } else {
       setName('');
       setKind('bank');
       setCurrency('TRY');
       setOpening('');
+      setCreditLimit('');
     }
     setError('');
   }, [visible, editingAcc]);
@@ -59,15 +62,24 @@ export function AccountSheet() {
     const raw = opening.trim().startsWith('-')
       ? -parseAmountToMinor(opening.replace('-', ''))
       : parseAmountToMinor(opening);
+    const limitVal = kind === 'card' ? parseAmountToMinor(creditLimit) : 0;
+    const creditLimitMinor = limitVal > 0 ? limitVal : undefined;
     if (editingAcc) {
       aurumStore.getState().updateAccount(editingAcc.id, {
         name: name.trim(),
         kind,
         currency,
         openingBalanceMinor: raw,
+        creditLimitMinor,
       });
     } else {
-      aurumStore.getState().addAccount({ name: name.trim(), kind, currency, openingBalanceMinor: raw });
+      aurumStore.getState().addAccount({
+        name: name.trim(),
+        kind,
+        currency,
+        openingBalanceMinor: raw,
+        creditLimitMinor,
+      });
     }
     success();
     close();
@@ -99,6 +111,15 @@ export function AccountSheet() {
         keyboardType="numbers-and-punctuation"
         placeholder="0,00"
       />
+      {kind === 'card' ? (
+        <Field
+          label="Kart limiti (isteğe bağlı)"
+          value={creditLimit}
+          onChangeText={(t) => setCreditLimit(t.replace(/[^0-9.,]/g, ''))}
+          keyboardType="decimal-pad"
+          placeholder="ör. 75.000,00"
+        />
+      ) : null}
       {error ? (
         <AText weight="semibold" style={{ fontSize: 13, color: c.neg }}>
           {error}

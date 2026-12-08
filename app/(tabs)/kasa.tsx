@@ -62,10 +62,12 @@ export default function KasaScreen() {
   const d = useDerived();
 
   const [openLot, setOpenLot] = useState<string | null>(null);
-  const [openAcc, setOpenAcc] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
   const [openDebtId, setOpenDebtId] = useState<string | null>(null);
   const [accFilter, setAccFilter] = useState<string>('all');
-  const [accError, setAccError] = useState('');
+
+  const activeAccounts = useMemo(() => accounts.filter((a) => !a.archived), [accounts]);
+  const archivedAccounts = useMemo(() => accounts.filter((a) => a.archived), [accounts]);
 
   const { bankTotal, cashTotal, cardTotal } = useMemo(() => {
     let bank = 0;
@@ -179,7 +181,7 @@ export default function KasaScreen() {
                   }}
                 >
                   <AText weight="medium" muted tabular style={{ fontSize: 11 }}>
-                    {accounts.length} hesap
+                    {activeAccounts.length} hesap
                   </AText>
                 </View>
               </View>
@@ -213,13 +215,13 @@ export default function KasaScreen() {
           <View style={{ gap: SPACING.sm }}>
             <SectionTitle title="Hesaplarım" />
 
-          {accounts.length === 0 ? (
-            <EmptyCard title="Henüz hesap yok" text="Banka hesabı, nakit cüzdan veya kredi kartı ekleyerek başla.">
+          {activeAccounts.length === 0 ? (
+            <EmptyCard title="Aktif hesap yok" text="Banka hesabı, nakit cüzdan veya kredi kartı ekleyerek başla.">
               <GoldButton label="Hesap ekle" onPress={() => openAccount()} />
             </EmptyCard>
           ) : (
             <Panel padding={4}>
-              {accounts.map((a, i) => {
+              {activeAccounts.map((a, i) => {
                 const accTxs = transactions
                   .filter((t) => t.accountId === a.id || t.toAccountId === a.id)
                   .sort((x, y) => y.occurredOn.localeCompare(x.occurredOn));
@@ -230,27 +232,47 @@ export default function KasaScreen() {
                       account={a}
                       balanceMinor={d.balances[a.id] ?? 0}
                       txCount={accTxs.length}
-                      recentTxs={accTxs}
                       today={d.today}
-                      expanded={openAcc === a.id}
-                      error={accError}
-                      onPress={() => {
-                        setOpenAcc(openAcc === a.id ? null : a.id);
-                        setAccError('');
-                      }}
-                      onOpenTx={(txId) => openTxDetail(txId)}
-                      onEdit={() => openAccount(a.id)}
-                      onDelete={() => {
-                        const ok = aurumStore.getState().deleteAccount(a.id);
-                        setAccError(ok ? '' : 'İşlemi olan veya son kalan hesap silinemez.');
-                        if (ok) setOpenAcc(null);
-                      }}
+                      onPress={() => router.push({ pathname: '/hesap/[id]', params: { id: a.id } })}
                     />
                   </View>
                 );
               })}
             </Panel>
           )}
+
+          {archivedAccounts.length > 0 ? (
+            <View style={{ gap: SPACING.sm, marginTop: 4 }}>
+              <Pressable
+                onPress={() => setShowArchived((v) => !v)}
+                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 }}
+              >
+                <AText weight="semibold" muted style={{ fontSize: 12.5 }}>
+                  Arşivlenen hesaplar ({archivedAccounts.length})
+                </AText>
+                {showArchived ? <ChevronUp size={14} color={c.muted} /> : <ChevronDown size={14} color={c.muted} />}
+              </Pressable>
+              {showArchived ? (
+                <Panel padding={4} style={{ opacity: 0.86 }}>
+                  {archivedAccounts.map((a, i) => {
+                    const accTxs = transactions.filter((t) => t.accountId === a.id || t.toAccountId === a.id);
+                    return (
+                      <View key={a.id} style={{ paddingHorizontal: SPACING.md }}>
+                        {i > 0 ? <Divider /> : null}
+                        <AccountCard
+                          account={a}
+                          balanceMinor={d.balances[a.id] ?? 0}
+                          txCount={accTxs.length}
+                          today={d.today}
+                          onPress={() => router.push({ pathname: '/hesap/[id]', params: { id: a.id } })}
+                        />
+                      </View>
+                    );
+                  })}
+                </Panel>
+              ) : null}
+            </View>
+          ) : null}
           </View>
 
           {transactions.length > 0 ? (

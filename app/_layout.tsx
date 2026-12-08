@@ -75,6 +75,7 @@ export default function RootLayout() {
           <View className="flex-1 bg-background">
             <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: 'fade' }}>
               <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="hesap/[id]" />
               <Stack.Screen name="piyasa" />
               <Stack.Screen name="analiz" />
               <Stack.Screen name="belgeler" />

@@ -73,6 +73,7 @@ export interface AurumActions {
 
   addAccount: (input: NewAccount) => Account;
   updateAccount: (id: string, patch: Partial<Omit<Account, 'id'>>) => void;
+  toggleArchiveAccount: (id: string) => void;
   /** Hesapta işlem varsa silmez. */
   deleteAccount: (id: string) => boolean;
 
@@ -201,6 +202,10 @@ export function createAurumStore(storage: StateStorage) {
         },
         updateAccount: (id, patch) =>
           set((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)) })),
+        toggleArchiveAccount: (id) =>
+          set((s) => ({
+            accounts: s.accounts.map((a) => (a.id === id ? { ...a, archived: !a.archived } : a)),
+          })),
         deleteAccount: (id) => {
           const s = get();
           const used =

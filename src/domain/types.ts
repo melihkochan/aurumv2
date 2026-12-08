@@ -13,6 +13,10 @@ export interface Account {
   currency: Currency;
   /** Açılış bakiyesi (kuruş / cent) */
   openingBalanceMinor: number;
+  /** Kredi kartı için isteğe bağlı toplam limit (kuruş) */
+  creditLimitMinor?: number;
+  /** Arşivlenen hesaplar ana listede gizlenir ama net varlık ve geçmiş korunur. */
+  archived?: boolean;
   createdAt: string;
 }
 
