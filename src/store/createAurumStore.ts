@@ -185,6 +185,68 @@ export function freshData(nowIso: string = new Date().toISOString()): AurumData 
   };
 }
 
+function isSampleId(id?: string): boolean {
+  return Boolean(id && (id.startsWith('sample_') || id.startsWith('rec:sample_')));
+}
+
+function hasSampleAccountPreset(accounts: readonly Account[]): boolean {
+  return accounts.some(
+    (a) =>
+      (a.id === 'acc_bank' && a.name === 'Garanti BBVA' && a.openingBalanceMinor === 8_270_000) ||
+      (a.id === 'acc_cash' && a.name === 'Nakit Kasa' && a.openingBalanceMinor === 500_000) ||
+      (a.id === 'acc_card' && a.name === 'Kredi Kartı' && a.creditLimitMinor === 7_500_000),
+  );
+}
+
+/** Kaydedilmiş eski demo kayıtlarını temizler; kullanıcının kendi girdiği gerçek verilere dokunmaz. */
+export function stripSampleData(data: AurumData): AurumData {
+  const transactions = data.transactions.filter((t) => !isSampleId(t.id) && !isSampleId(t.recurringId));
+  const lots = data.lots.filter((l) => !isSampleId(l.id));
+  const recurring = data.recurring.filter((r) => !isSampleId(r.id));
+  const goals = data.goals.filter((g) => !isSampleId(g.id));
+  const goalContributions = data.goalContributions.filter((c) => !isSampleId(c.id) && !isSampleId(c.goalId));
+  const notes = data.notes.filter((n) => !isSampleId(n.id));
+  const debts = data.debts.filter((d) => !isSampleId(d.id));
+  const documents = data.documents.filter((d) => !isSampleId(d.id));
+
+  const removedAnySample =
+    transactions.length !== data.transactions.length ||
+    lots.length !== data.lots.length ||
+    recurring.length !== data.recurring.length ||
+    goals.length !== data.goals.length ||
+    goalContributions.length !== data.goalContributions.length ||
+    notes.length !== data.notes.length ||
+    debts.length !== data.debts.length ||
+    documents.length !== data.documents.length;
+
+  const hasAnyRealRecords =
+    transactions.length > 0 ||
+    lots.length > 0 ||
+    recurring.length > 0 ||
+    goals.length > 0 ||
+    notes.length > 0 ||
+    debts.length > 0 ||
+    documents.length > 0;
+
+  const accounts =
+    !hasAnyRealRecords && (removedAnySample || hasSampleAccountPreset(data.accounts))
+      ? freshData().accounts
+      : data.accounts;
+
+  return {
+    ...data,
+    accounts,
+    transactions,
+    lots,
+    recurring,
+    goals,
+    goalContributions,
+    notes,
+    debts,
+    documents,
+  };
+}
+
 export function createAurumStore(storage: StateStorage) {
   return createStore<AurumState>()(
     persist(
@@ -432,10 +494,10 @@ export function createAurumStore(storage: StateStorage) {
       }),
       {
         name: STORAGE_KEY,
-        version: 2,
-        migrate: (persisted) => {
+        version: 3,
+        migrate: (persisted, version) => {
           const data = (persisted ?? {}) as Partial<AurumData>;
-          return {
+          const base: AurumData = {
             ...freshData(),
             ...data,
             documents: Array.isArray(data.documents) ? data.documents : [],
@@ -444,6 +506,7 @@ export function createAurumStore(storage: StateStorage) {
             priceChanges: data.priceChanges && typeof data.priceChanges === 'object' ? data.priceChanges : {},
             priceBuying: data.priceBuying && typeof data.priceBuying === 'object' ? data.priceBuying : {},
           };
+          return version < 3 ? stripSampleData(base) : base;
         },
         storage: createJSONStorage(() => storage),
         partialize: (s): AurumData => extractAurumData(s),

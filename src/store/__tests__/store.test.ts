@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { accountBalances, monthlyCashflow } from '@/domain/engine';
 import { monthKey, todayISO } from '@/domain/dates';
-import { createAurumStore } from '../createAurumStore';
+import { createAurumStore, extractAurumData, stripSampleData } from '../createAurumStore';
 
 function memoryStorage() {
   const m = new Map<string, string>();
@@ -115,5 +115,35 @@ describe('Aurum store', () => {
       store.getState().debts,
     );
     expect(bal.acc_bank).toBe(5_770_000 - 1_690_000);
+  });
+
+  it('v3 göçünde demo kayıtlarını sıfırlar, kullanıcının gerçek verilerini korur', () => {
+    const store = createAurumStore(memoryStorage());
+    store.getState().setProfile({ name: 'Melih', theme: 'light' });
+    store.getState().loadSample();
+
+    const cleaned = stripSampleData(extractAurumData(store.getState()));
+    expect(cleaned.transactions).toHaveLength(0);
+    expect(cleaned.lots).toHaveLength(0);
+    expect(cleaned.debts).toHaveLength(0);
+    expect(cleaned.goals).toHaveLength(0);
+    expect(cleaned.notes).toHaveLength(0);
+    expect(cleaned.documents).toHaveLength(0);
+    expect(cleaned.accounts).toHaveLength(2);
+    expect(cleaned.accounts[0]!.openingBalanceMinor).toBe(0);
+    expect(cleaned.profile.name).toBe('Melih');
+    expect(cleaned.profile.theme).toBe('light');
+
+    // Gerçek işlem eklenmişse yalnızca sample_* kayıtlar temizlenir, gerçek işlem korunur
+    store.getState().addTransaction({
+      kind: 'expense',
+      amountMinor: 25_000,
+      accountId: 'acc_bank',
+      note: 'Gerçek kahve',
+      occurredOn: todayISO(),
+    });
+    const mixed = stripSampleData(extractAurumData(store.getState()));
+    expect(mixed.transactions).toHaveLength(1);
+    expect(mixed.transactions[0]!.note).toBe('Gerçek kahve');
   });
 });

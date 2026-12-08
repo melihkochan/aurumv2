@@ -12,7 +12,6 @@ import {
   Plus,
   RefreshCw,
   Settings,
-  Sparkles,
   TrendingUp,
 } from 'lucide-react-native';
 import React, { useMemo } from 'react';
@@ -179,17 +178,11 @@ export default function OzetScreen() {
       {empty ? (
         <EmptyCard
           title="Aurum’a hoş geldin"
-          text="İlk hesabını açarak ya da bir işlem ekleyerek başla. İstersen örnek veriyle tüm ekranları inceleyebilirsin."
+          text="İlk hesabını açarak ya da bir işlem ekleyerek başla."
         >
           <View style={{ gap: SPACING.sm }}>
             <GoldButton label="İlk işlemi ekle" onPress={() => openAdd('income')} />
             <SecondaryButton label="İlk hesabı ekle" onPress={openAccount} />
-            <GoldButton
-              label="Örnek veriyle dene"
-              variant="soft"
-              icon={<Sparkles size={15} color={c.gold} />}
-              onPress={() => aurumStore.getState().loadSample()}
-            />
           </View>
         </EmptyCard>
       ) : null}

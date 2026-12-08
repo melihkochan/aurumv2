@@ -1,22 +1,16 @@
 import { useRouter } from 'expo-router';
 import {
   Bell,
-  BellRing,
   Check,
-  ChevronDown,
   ChevronRight,
-  ChevronUp,
   Cloud,
-  Database,
   EyeOff,
   FileDown,
   FolderLock,
   Moon,
   Pencil,
-  SlidersHorizontal,
   Sparkles,
   Sun,
-  Trash2,
   User,
   X,
 } from 'lucide-react-native';
@@ -26,17 +20,10 @@ import { Divider } from '@/components/TxRow';
 import { AText } from '@/components/ui/AText';
 import { DetailPageHeader } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
-import { GoldButton, SecondaryButton } from '@/components/ui/Parts';
 import { Screen, SectionTitle } from '@/components/ui/Screen';
-import { buildCalendarMonth, filterUpcomingAlerts } from '@/domain/calendar';
-import { addMonthsKey, monthKey, todayISO } from '@/domain/dates';
-import { buildSampleTestNotification } from '@/domain/reminders';
-import { success, tap } from '@/lib/haptics';
-import { sendTestNotification } from '@/lib/notifications';
+import { tap } from '@/lib/haptics';
 import { useAuth } from '@/store/useAuth';
-import { DEFAULT_REMINDERS } from '@/store/createAurumStore';
 import { aurumStore, useAurum } from '@/store/useAurum';
-import { useDerived } from '@/store/useDerived';
 import { useUi } from '@/store/useUi';
 import { useColors } from '@/theme/colors';
 import { RADIUS } from '@/theme/radius';
@@ -48,28 +35,12 @@ export default function AyarlarScreen() {
   const router = useRouter();
   const profile = useAurum((s) => s.profile);
   const docsCount = useAurum((s) => s.documents.length);
-  const txCount = useAurum((s) => s.transactions.length);
-  const lotsCount = useAurum((s) => s.lots.length);
-  const debtsCount = useAurum((s) => s.debts.length);
-  const goals = useAurum((s) => s.goals);
-  const recurring = useAurum((s) => s.recurring);
-  const accounts = useAurum((s) => s.accounts);
-  const debts = useAurum((s) => s.debts);
-  const transactions = useAurum((s) => s.transactions);
-  const prices = useAurum((s) => s.prices);
   const auth = useAuth();
-  const d = useDerived();
   const openReportExport = useUi((s) => s.openReportExport);
   const showToast = useUi((s) => s.showToast);
 
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(profile.name);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [confirmSample, setConfirmSample] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
-  const [busyTest, setBusyTest] = useState(false);
-
-  const hasUserData = txCount > 0 || lotsCount > 0 || debtsCount > 0 || docsCount > 0;
 
   const cloudMeta = useMemo(() => {
     if (!auth.configured) {
@@ -115,53 +86,6 @@ export default function AyarlarScreen() {
     showToast('İsim güncellendi');
   };
 
-  const handleTestNotif = async () => {
-    tap();
-    setBusyTest(true);
-    try {
-      const today = todayISO();
-      const prefs = profile.reminders ?? DEFAULT_REMINDERS;
-      const m1 = monthKey(today);
-      const m2 = addMonthsKey(m1, 1);
-      const cal1 = buildCalendarMonth(m1, today, {
-        recurring,
-        accounts,
-        balances: d.balances,
-        debts,
-        prices,
-        transactions,
-      });
-      const cal2 = buildCalendarMonth(m2, today, {
-        recurring,
-        accounts,
-        balances: d.balances,
-        debts,
-        prices,
-        transactions,
-      });
-      const upcoming = filterUpcomingAlerts([...cal1.events, ...cal2.events], today, prefs);
-      const preview = buildSampleTestNotification({
-        today,
-        calendarEvents: upcoming,
-        goals,
-        hidden: profile.hideBalances,
-      });
-      const res = await sendTestNotification(3, preview);
-      if (res.ok) success();
-      showToast(res.message, 'info');
-    } finally {
-      setBusyTest(false);
-    }
-  };
-
-  const applySampleData = () => {
-    tap();
-    aurumStore.getState().loadSample();
-    setConfirmSample(false);
-    success();
-    showToast('Örnek veriler yüklendi');
-  };
-
   return (
     <Screen
       tabs={false}
@@ -169,7 +93,6 @@ export default function AyarlarScreen() {
     >
       {/* 1. Hesap & Bulut (Birleşik Kompakt Kart) */}
       <Panel padding={0}>
-        {/* Profil Satırı */}
         <View style={{ paddingHorizontal: SPACING.base, paddingVertical: 14, gap: SPACING.sm }}>
           {editingName ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -282,7 +205,6 @@ export default function AyarlarScreen() {
           <Divider inset={0} />
         </View>
 
-        {/* Bulut Hesabı Satırı */}
         <Pressable
           onPress={() => {
             tap();
@@ -333,11 +255,11 @@ export default function AyarlarScreen() {
         </Pressable>
       </Panel>
 
-      {/* 2. Tercihler & Finans Araçları (Tek Birleşik Liste) */}
+      {/* 2. Tercihler & Finans Araçları */}
       <View style={{ gap: SPACING.sm }}>
         <SectionTitle title="Tercihler" />
         <Panel padding={0}>
-          {/* Görünüm (Inline Pill Seçici) */}
+          {/* Görünüm */}
           <View
             style={{
               flexDirection: 'row',
@@ -536,160 +458,7 @@ export default function AyarlarScreen() {
         </Panel>
       </View>
 
-      {/* 3. Veri & Gelişmiş (Varsayılan olarak gizli / katlanır) */}
-      <Panel padding={0}>
-        <Pressable
-          onPress={() => {
-            tap();
-            setConfirmSample(false);
-            setConfirmReset(false);
-            setAdvancedOpen((v) => !v);
-          }}
-          accessibilityLabel="Veri ve Gelişmiş"
-          style={({ pressed }) => ({
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 11,
-            paddingHorizontal: SPACING.base,
-            paddingVertical: 14,
-            opacity: pressed ? 0.76 : 1,
-          })}
-        >
-          <SlidersHorizontal size={17} color={c.muted} strokeWidth={2} />
-          <View style={{ flex: 1, gap: 1 }}>
-            <AText weight="semibold" style={{ fontSize: 14.5 }}>
-              Veri &amp; Gelişmiş
-            </AText>
-            <AText weight="medium" muted style={{ fontSize: 11.5 }}>
-              Test bildirimi, örnek veri ve sıfırlama
-            </AText>
-          </View>
-          {advancedOpen ? <ChevronUp size={16} color={c.muted} /> : <ChevronRight size={16} color={c.muted} />}
-        </Pressable>
-
-        {advancedOpen ? (
-          <>
-            <View style={{ paddingHorizontal: SPACING.base }}>
-              <Divider inset={0} />
-            </View>
-
-            {/* Test Bildirimi */}
-            <Pressable
-              onPress={() => !busyTest && void handleTestNotif()}
-              style={({ pressed }) => ({
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 11,
-                paddingHorizontal: SPACING.base,
-                paddingVertical: 13,
-                opacity: pressed || busyTest ? 0.65 : 1,
-              })}
-            >
-              <BellRing size={16} color={c.gold} strokeWidth={2} />
-              <View style={{ flex: 1, gap: 1 }}>
-                <AText weight="semibold" style={{ fontSize: 14 }}>
-                  Test bildirimi gönder (3 sn)
-                </AText>
-                <AText weight="medium" muted style={{ fontSize: 11.5 }}>
-                  Telefonda bildirim kurulumunu kontrol et
-                </AText>
-              </View>
-            </Pressable>
-
-            <View style={{ paddingHorizontal: SPACING.base }}>
-              <Divider inset={0} />
-            </View>
-
-            {/* Örnek Veri Yükle */}
-            {confirmSample ? (
-              <View style={{ padding: SPACING.base, gap: SPACING.sm }}>
-                <AText weight="semibold" style={{ fontSize: 12.5, color: c.warning }}>
-                  Mevcut verilerin üzerine örnek veri yazılsın mı?
-                </AText>
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <View style={{ flex: 1 }}>
-                    <SecondaryButton label="Vazgeç" small onPress={() => setConfirmSample(false)} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <GoldButton label="Örnek veriyi yükle" small onPress={applySampleData} />
-                  </View>
-                </View>
-              </View>
-            ) : (
-              <Pressable
-                onPress={() => (hasUserData ? setConfirmSample(true) : applySampleData())}
-                style={({ pressed }) => ({
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 11,
-                  paddingHorizontal: SPACING.base,
-                  paddingVertical: 13,
-                  opacity: pressed ? 0.76 : 1,
-                })}
-              >
-                <Database size={16} color={c.muted} strokeWidth={2} />
-                <View style={{ flex: 1, gap: 1 }}>
-                  <AText weight="semibold" style={{ fontSize: 14 }}>
-                    Örnek veri yükle
-                  </AText>
-                  <AText weight="medium" muted style={{ fontSize: 11.5 }}>
-                    Uygulamayı hazır demo verileriyle dene
-                  </AText>
-                </View>
-              </Pressable>
-            )}
-
-            <View style={{ paddingHorizontal: SPACING.base }}>
-              <Divider inset={0} />
-            </View>
-
-            {/* Tüm Verileri Sil */}
-            {confirmReset ? (
-              <View style={{ padding: SPACING.base, gap: SPACING.sm }}>
-                <AText weight="semibold" style={{ fontSize: 12.5, color: c.neg }}>
-                  Tüm işlemler, hesaplar, belgeler ve hedefler silinecek. Emin misin?
-                </AText>
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <View style={{ flex: 1 }}>
-                    <SecondaryButton label="Vazgeç" small onPress={() => setConfirmReset(false)} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <GoldButton
-                      label="Evet, sıfırla"
-                      small
-                      variant="danger"
-                      onPress={() => {
-                        aurumStore.getState().resetAll();
-                        setConfirmReset(false);
-                        showToast('Yerel veriler temizlendi', 'info');
-                      }}
-                    />
-                  </View>
-                </View>
-              </View>
-            ) : (
-              <Pressable
-                onPress={() => setConfirmReset(true)}
-                style={({ pressed }) => ({
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 11,
-                  paddingHorizontal: SPACING.base,
-                  paddingVertical: 13,
-                  opacity: pressed ? 0.76 : 1,
-                })}
-              >
-                <Trash2 size={16} color={c.neg} strokeWidth={2} />
-                <AText weight="semibold" style={{ fontSize: 14, color: c.neg }}>
-                  Tüm verileri sıfırla
-                </AText>
-              </Pressable>
-            )}
-          </>
-        ) : null}
-      </Panel>
-
-      {/* 4. Minimal Aurum Marka Alt Bilgisi */}
+      {/* 3. Minimal Aurum Marka Alt Bilgisi */}
       <View style={{ alignItems: 'center', gap: 4, paddingVertical: SPACING.md }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Sparkles size={13} color={c.gold} strokeWidth={2} />
