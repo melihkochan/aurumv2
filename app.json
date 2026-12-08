@@ -15,7 +15,9 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.melihkochan.aurum",
+      "buildNumber": "1",
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
         "NSFaceIDUsageDescription": "Aurum, bakiyelerini ve belgelerini korumak için Face ID kullanır.",
         "NSCameraUsageDescription": "Aurum, makbuz, fiş ve maaş bordrosu fotoğrafı çekmek için kamerayı kullanır.",
         "NSPhotoLibraryUsageDescription": "Aurum, galeriden belge ve makbuz görseli seçmek için fotoğraf arşivine erişir."
