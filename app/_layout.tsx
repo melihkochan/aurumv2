@@ -79,6 +79,7 @@ export default function RootLayout() {
             <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: 'fade' }}>
               <Stack.Screen name="(tabs)" />
               <Stack.Screen name="hesap/[id]" />
+              <Stack.Screen name="varlik/[key]" />
               <Stack.Screen name="takvim" />
               <Stack.Screen name="piyasa" />
               <Stack.Screen name="analiz" />

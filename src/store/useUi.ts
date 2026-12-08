@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { DocumentCategory } from '@/domain/types';
+import type { AssetKey, DocumentCategory, LotSide } from '@/domain/types';
 
 export type AddMode = 'expense' | 'income' | 'transfer' | 'asset';
 export type SheetName =
@@ -27,13 +27,15 @@ export interface ToastState {
 interface UiState {
   sheet: SheetName;
   addMode: AddMode;
+  addAssetKey: AssetKey | null;
+  addAssetSide: LotSide | null;
   editingAccountId: string | null;
   selectedDebtId: string | null;
   selectedTxId: string | null;
   uploadContext: UploadContext | null;
   previewDocumentId: string | null;
   toast: ToastState | null;
-  openAdd: (mode?: AddMode) => void;
+  openAdd: (mode?: AddMode, opts?: { assetKey?: AssetKey; side?: LotSide }) => void;
   openGoal: () => void;
   openAccount: (editId?: string) => void;
   openDebt: () => void;
@@ -53,13 +55,21 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null;
 export const useUi = create<UiState>((set) => ({
   sheet: null,
   addMode: 'expense',
+  addAssetKey: null,
+  addAssetSide: null,
   editingAccountId: null,
   selectedDebtId: null,
   selectedTxId: null,
   uploadContext: null,
   previewDocumentId: null,
   toast: null,
-  openAdd: (mode = 'expense') => set({ sheet: 'add', addMode: mode }),
+  openAdd: (mode = 'expense', opts) =>
+    set({
+      sheet: 'add',
+      addMode: mode,
+      addAssetKey: opts?.assetKey ?? null,
+      addAssetSide: opts?.side ?? null,
+    }),
   openGoal: () => set({ sheet: 'goal' }),
   openAccount: (editId) => set({ sheet: 'account', editingAccountId: editId ?? null }),
   openDebt: () => set({ sheet: 'debt' }),
@@ -82,5 +92,12 @@ export const useUi = create<UiState>((set) => ({
     toastTimer = null;
     set({ toast: null });
   },
-  close: () => set({ sheet: null, uploadContext: null, editingAccountId: null }),
+  close: () =>
+    set({
+      sheet: null,
+      addAssetKey: null,
+      addAssetSide: null,
+      uploadContext: null,
+      editingAccountId: null,
+    }),
 }));

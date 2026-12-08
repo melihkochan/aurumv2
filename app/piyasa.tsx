@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronRight, Plus, RefreshCw, TrendingDown, TrendingUp } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
@@ -9,7 +9,7 @@ import { LiveDot } from '@/components/ui/LiveDot';
 import { Money } from '@/components/ui/Money';
 import { DetailPageHeader } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
-import { GoldButton, IconButton } from '@/components/ui/Parts';
+import { GoldButton, IconButton, SecondaryButton } from '@/components/ui/Parts';
 import { Screen, SectionTitle } from '@/components/ui/Screen';
 import { ASSETS, ASSET_ORDER } from '@/domain/market';
 import {
@@ -34,6 +34,7 @@ function isValidAssetKey(val: unknown): val is AssetKey {
 
 export default function PiyasaScreen() {
   const c = useColors();
+  const router = useRouter();
   const params = useLocalSearchParams<{ asset?: string }>();
 
   const [assetKey, setAssetKey] = useState<AssetKey>(() =>
@@ -51,6 +52,7 @@ export default function PiyasaScreen() {
   }, [params.asset]);
 
   const prices = useAurum((s) => s.prices);
+  const lots = useAurum((s) => s.lots);
   const priceBuying = useAurum((s) => s.priceBuying ?? {});
   const priceChanges = useAurum((s) => s.priceChanges ?? {});
   const priceSource = useAurum((s) => s.priceSource ?? 'sample');
@@ -112,6 +114,10 @@ export default function PiyasaScreen() {
   const holding = useMemo(
     () => d.valued.find((h) => h.assetKey === assetKey),
     [d.valued, assetKey],
+  );
+  const assetLotCount = useMemo(
+    () => lots.filter((l) => l.assetKey === assetKey).length,
+    [lots, assetKey],
   );
 
   const rangeMeta = MARKET_RANGES.find((r) => r.key === range) ?? MARKET_RANGES[0]!;
@@ -376,25 +382,43 @@ export default function PiyasaScreen() {
                 label="Alış / satış ekle"
                 variant="soft"
                 icon={<Plus size={16} color={c.gold} />}
-                onPress={() => openAdd('asset')}
+                onPress={() => openAdd('asset', { assetKey })}
               />
+              {assetLotCount > 0 ? (
+                <SecondaryButton
+                  label={`Alış & satış lotlarını gör (${assetLotCount})`}
+                  small
+                  icon={<ChevronRight size={14} color={c.text} />}
+                  onPress={() => router.push({ pathname: '/varlik/[key]', params: { key: assetKey } })}
+                />
+              ) : null}
             </>
           ) : (
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <AText weight="semibold" style={{ fontSize: 14 }}>
-                  Bu varlıktan portföyünde yok
-                </AText>
-                <AText weight="medium" muted style={{ fontSize: 12 }}>
-                  Alışını kaydedip maliyetini canlı grafikle karşılaştır.
-                </AText>
+            <View style={{ gap: SPACING.sm }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <AText weight="semibold" style={{ fontSize: 14 }}>
+                    Bu varlıktan portföyünde yok
+                  </AText>
+                  <AText weight="medium" muted style={{ fontSize: 12 }}>
+                    Alışını kaydedip maliyetini canlı grafikle karşılaştır.
+                  </AText>
+                </View>
+                <GoldButton
+                  label="Alış ekle"
+                  small
+                  icon={<Plus size={14} color={c.onGold} />}
+                  onPress={() => openAdd('asset', { assetKey, side: 'buy' })}
+                />
               </View>
-              <GoldButton
-                label="Alış ekle"
-                small
-                icon={<Plus size={14} color={c.onGold} />}
-                onPress={() => openAdd('asset')}
-              />
+              {assetLotCount > 0 ? (
+                <SecondaryButton
+                  label={`Alış & satış lotlarını gör (${assetLotCount})`}
+                  small
+                  icon={<ChevronRight size={14} color={c.text} />}
+                  onPress={() => router.push({ pathname: '/varlik/[key]', params: { key: assetKey } })}
+                />
+              ) : null}
             </View>
           )}
         </Panel>

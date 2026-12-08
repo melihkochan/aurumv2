@@ -49,6 +49,8 @@ export function AddSheet() {
   const c = useColors();
   const visible = useUi((s) => s.sheet) === 'add';
   const mode = useUi((s) => s.addMode);
+  const addAssetKey = useUi((s) => s.addAssetKey);
+  const addAssetSide = useUi((s) => s.addAssetSide);
   const close = useUi((s) => s.close);
   const openAdd = useUi((s) => s.openAdd);
   const showToast = useUi((s) => s.showToast);
@@ -101,8 +103,10 @@ export function AddSheet() {
     setError('');
     setAccountId(activeAccounts[0]?.id ?? accounts[0]?.id ?? '');
     setToAccountId(activeAccounts[1]?.id ?? accounts[1]?.id ?? accounts[0]?.id ?? '');
-    setAssetKey('quarterGold');
-    setUnitPrice(priceToInput(prices.quarterGold));
+    const initialAsset = addAssetKey ?? 'quarterGold';
+    setSide(addAssetSide ?? 'buy');
+    setAssetKey(initialAsset);
+    setUnitPrice(priceToInput(prices[initialAsset]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 

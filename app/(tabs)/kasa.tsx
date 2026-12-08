@@ -10,13 +10,15 @@ import { LiveDot } from '@/components/ui/LiveDot';
 import { Money } from '@/components/ui/Money';
 import { HeaderActionPill, MainSectionHeader } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
-import { EmptyCard, GoldButton, ProgressBar } from '@/components/ui/Parts';
+import { EmptyCard, GoldButton, ProgressBar, SecondaryButton } from '@/components/ui/Parts';
 import { Screen, SectionTitle } from '@/components/ui/Screen';
 import { TintIcon } from '@/components/ui/TintIcon';
 import { addDaysISO, dayLabelTR, formatDateTR } from '@/domain/dates';
 import { lotTotalMinor, summarizeDebt } from '@/domain/engine';
 import { ASSETS, ASSET_ORDER } from '@/domain/market';
 import { formatMoney, formatPercent, formatQuantity } from '@/domain/money';
+import type { AssetKey } from '@/domain/types';
+import { tap } from '@/lib/haptics';
 import { useMarketSync } from '@/lib/marketClient';
 import { aurumStore, useAurum } from '@/store/useAurum';
 import { useDerived } from '@/store/useDerived';
@@ -63,6 +65,9 @@ export default function KasaScreen() {
 
   const [openLot, setOpenLot] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [showClosedHoldings, setShowClosedHoldings] = useState(false);
+  const [lotAssetFilter, setLotAssetFilter] = useState<'all' | AssetKey>('all');
+  const [showAllLots, setShowAllLots] = useState(false);
   const [openDebtId, setOpenDebtId] = useState<string | null>(null);
   const [accFilter, setAccFilter] = useState<string>('all');
 
@@ -105,11 +110,45 @@ export default function KasaScreen() {
     return map;
   }, [documents]);
 
+  const lotCountByAsset = useMemo(() => {
+    const map = new Map<AssetKey, number>();
+    for (const l of lots) {
+      map.set(l.assetKey, (map.get(l.assetKey) ?? 0) + 1);
+    }
+    return map;
+  }, [lots]);
+
   const holdings = d.valued.filter((h) => h.quantity > 0);
+  const closedHoldings = d.valued.filter((h) => h.quantity <= 0 && (lotCountByAsset.get(h.assetKey) ?? 0) > 0);
   const totalCost = holdings.reduce((s, h) => s + h.costBasisMinor, 0);
   const totalValue = holdings.reduce((s, h) => s + h.marketValueMinor, 0);
   const totalPnl = totalValue - totalCost;
   const realized = d.valued.reduce((s, h) => s + h.realizedPnlMinor, 0);
+
+  const sortedLots = useMemo(
+    () =>
+      [...lots].sort((a, b) =>
+        b.occurredOn === a.occurredOn
+          ? b.createdAt.localeCompare(a.createdAt)
+          : b.occurredOn.localeCompare(a.occurredOn),
+      ),
+    [lots],
+  );
+
+  const lotFilterAssets = useMemo(
+    () => ASSET_ORDER.filter((k) => (lotCountByAsset.get(k) ?? 0) > 0),
+    [lotCountByAsset],
+  );
+
+  const filteredSortedLots = useMemo(
+    () => (lotAssetFilter === 'all' ? sortedLots : sortedLots.filter((l) => l.assetKey === lotAssetFilter)),
+    [sortedLots, lotAssetFilter],
+  );
+
+  const visibleLots = useMemo(
+    () => (showAllLots ? filteredSortedLots : filteredSortedLots.slice(0, 10)),
+    [filteredSortedLots, showAllLots],
+  );
 
   const headerSubtitle =
     tab === 'accounts'
@@ -459,17 +498,32 @@ export default function KasaScreen() {
             <Panel padding={4}>
               {holdings.map((h, i) => {
                 const meta = ASSETS[h.assetKey];
+                const isFx = meta.group === 'currency';
+                const lotCount = lotCountByAsset.get(h.assetKey) ?? 0;
                 return (
                   <View key={h.assetKey} style={{ paddingHorizontal: SPACING.md }}>
                     {i > 0 ? <Divider /> : null}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md, paddingVertical: 13 }}>
+                    <Pressable
+                      onPress={() => {
+                        tap();
+                        router.push({ pathname: '/varlik/[key]', params: { key: h.assetKey } });
+                      }}
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: SPACING.md,
+                        paddingVertical: 13,
+                        opacity: pressed ? 0.76 : 1,
+                      })}
+                    >
                       <TintIcon name={meta.group === 'gold' ? 'Coins' : 'Banknote'} color={meta.group === 'gold' ? c.gold : c.pos} />
                       <View style={{ flex: 1, gap: 2 }}>
                         <AText weight="semibold" style={{ fontSize: 14.5 }}>
                           {meta.name}
                         </AText>
                         <AText weight="medium" muted style={{ fontSize: 12 }}>
-                          {formatQuantity(h.quantity)} {meta.unit} · ort. {formatMoney(h.avgCostMinor, { decimals: false, hidden })}
+                          {formatQuantity(h.quantity)} {meta.unit}
+                          {lotCount > 0 ? ` · ${lotCount} kayıt` : ''} · ort. {formatMoney(h.avgCostMinor, { decimals: isFx, hidden })}
                         </AText>
                       </View>
                       <View style={{ alignItems: 'flex-end', gap: 2 }}>
@@ -478,60 +532,177 @@ export default function KasaScreen() {
                           {formatPercent(h.pnlPercent)}
                         </AText>
                       </View>
-                    </View>
+                      <ChevronRight size={15} color={c.muted} />
+                    </Pressable>
                   </View>
                 );
               })}
             </Panel>
           )}
 
+          {closedHoldings.length > 0 ? (
+            <View style={{ gap: SPACING.sm }}>
+              <Pressable
+                onPress={() => setShowClosedHoldings((v) => !v)}
+                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 }}
+              >
+                <AText weight="semibold" muted style={{ fontSize: 12.5 }}>
+                  Kapanan pozisyonlar ({closedHoldings.length})
+                </AText>
+                {showClosedHoldings ? <ChevronUp size={14} color={c.muted} /> : <ChevronDown size={14} color={c.muted} />}
+              </Pressable>
+              {showClosedHoldings ? (
+                <Panel padding={4} style={{ opacity: 0.9 }}>
+                  {closedHoldings.map((h, i) => {
+                    const meta = ASSETS[h.assetKey];
+                    const lotCount = lotCountByAsset.get(h.assetKey) ?? 0;
+                    return (
+                      <View key={h.assetKey} style={{ paddingHorizontal: SPACING.md }}>
+                        {i > 0 ? <Divider /> : null}
+                        <Pressable
+                          onPress={() => {
+                            tap();
+                            router.push({ pathname: '/varlik/[key]', params: { key: h.assetKey } });
+                          }}
+                          style={({ pressed }) => ({
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: SPACING.md,
+                            paddingVertical: 12,
+                            opacity: pressed ? 0.76 : 1,
+                          })}
+                        >
+                          <TintIcon name={meta.group === 'gold' ? 'Coins' : 'Banknote'} color={c.muted} />
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <AText weight="semibold" style={{ fontSize: 14 }}>
+                              {meta.name}
+                            </AText>
+                            <AText weight="medium" muted style={{ fontSize: 12 }}>
+                              {lotCount} geçmiş işlem
+                            </AText>
+                          </View>
+                          <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                            <Money
+                              minor={h.realizedPnlMinor}
+                              weight="semibold"
+                              size={13.5}
+                              tone="auto"
+                              signed
+                              decimals={false}
+                            />
+                            <AText weight="medium" muted style={{ fontSize: 11 }}>
+                              Gerçekleşen K/Z
+                            </AText>
+                          </View>
+                          <ChevronRight size={15} color={c.muted} />
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </Panel>
+              ) : null}
+            </View>
+          ) : null}
+
           {lots.length > 0 ? (
             <View style={{ gap: SPACING.sm }}>
-              <SectionTitle title="İşlem geçmişi" />
+              <SectionTitle title={`İşlem geçmişi (${filteredSortedLots.length})`} />
+              {lotFilterAssets.length > 1 ? (
+                <ChipRow scroll>
+                  <Chip
+                    label={`Tümü (${sortedLots.length})`}
+                    active={lotAssetFilter === 'all'}
+                    onPress={() => {
+                      setLotAssetFilter('all');
+                      setShowAllLots(false);
+                    }}
+                  />
+                  {lotFilterAssets.map((k) => (
+                    <Chip
+                      key={k}
+                      label={`${ASSETS[k].short} (${lotCountByAsset.get(k) ?? 0})`}
+                      active={lotAssetFilter === k}
+                      onPress={() => {
+                        setLotAssetFilter(k);
+                        setShowAllLots(false);
+                      }}
+                    />
+                  ))}
+                </ChipRow>
+              ) : null}
               <Panel padding={4}>
-                {lots.slice(0, 15).map((l, i) => (
-                  <View key={l.id} style={{ paddingHorizontal: SPACING.md }}>
-                    {i > 0 ? <Divider inset={0} /> : null}
-                    <Pressable
-                      onPress={() => setOpenLot(openLot === l.id ? null : l.id)}
-                      style={({ pressed }) => ({ opacity: pressed ? 0.78 : 1 })}
-                    >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md, paddingVertical: 12 }}>
-                        <View style={{ flex: 1, gap: 2 }}>
-                          <AText weight="semibold" style={{ fontSize: 14 }}>
-                            {l.side === 'buy' ? 'Alış' : 'Satış'} · {ASSETS[l.assetKey].short}
-                          </AText>
-                          <AText weight="medium" muted style={{ fontSize: 12 }}>
-                            {formatQuantity(l.quantity)} {ASSETS[l.assetKey].unit} × {formatMoney(l.unitPriceMinor, { decimals: false })} · {dayLabelTR(l.occurredOn, d.today)}
-                          </AText>
+                {visibleLots.map((l, i) => {
+                  const meta = ASSETS[l.assetKey];
+                  const isFx = meta.group === 'currency';
+                  return (
+                    <View key={l.id} style={{ paddingHorizontal: SPACING.md }}>
+                      {i > 0 ? <Divider inset={0} /> : null}
+                      <Pressable
+                        onPress={() => setOpenLot(openLot === l.id ? null : l.id)}
+                        style={({ pressed }) => ({ opacity: pressed ? 0.78 : 1 })}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md, paddingVertical: 12 }}>
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <AText weight="semibold" style={{ fontSize: 14 }}>
+                              {l.side === 'buy' ? 'Alış' : 'Satış'} · {meta.short}
+                            </AText>
+                            <AText weight="medium" muted style={{ fontSize: 12 }}>
+                              {formatQuantity(l.quantity)} {meta.unit} × {formatMoney(l.unitPriceMinor, { decimals: isFx, hidden })} · {formatDateTR(l.occurredOn)}
+                            </AText>
+                            {l.note ? (
+                              <AText weight="medium" muted style={{ fontSize: 11.5 }} numberOfLines={1}>
+                                {l.note}
+                              </AText>
+                            ) : null}
+                          </View>
+                          <Money
+                            minor={l.side === 'sell' ? lotTotalMinor(l) : -lotTotalMinor(l)}
+                            tone="auto"
+                            signed
+                            weight="bold"
+                            size={14}
+                            decimals={false}
+                          />
                         </View>
-                        <Money
-                          minor={l.side === 'sell' ? lotTotalMinor(l) : -lotTotalMinor(l)}
-                          tone="auto"
-                          signed
-                          weight="bold"
-                          size={14}
-                          decimals={false}
-                        />
-                      </View>
-                    </Pressable>
-                    {openLot === l.id ? (
-                      <View style={{ marginBottom: 10 }}>
-                        <GoldButton
-                          label="Lotu sil"
-                          variant="danger"
-                          small
-                          icon={<Trash2 size={14} color={c.neg} />}
-                          onPress={() => {
-                            aurumStore.getState().deleteLot(l.id);
-                            setOpenLot(null);
-                          }}
-                        />
-                      </View>
-                    ) : null}
-                  </View>
-                ))}
+                      </Pressable>
+                      {openLot === l.id ? (
+                        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                          <View style={{ flex: 1 }}>
+                            <SecondaryButton
+                              label="Detaya git"
+                              small
+                              icon={<ChevronRight size={14} color={c.text} />}
+                              onPress={() => {
+                                setOpenLot(null);
+                                router.push({ pathname: '/varlik/[key]', params: { key: l.assetKey } });
+                              }}
+                            />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <GoldButton
+                              label="Lotu sil"
+                              variant="danger"
+                              small
+                              icon={<Trash2 size={14} color={c.neg} />}
+                              onPress={() => {
+                                aurumStore.getState().deleteLot(l.id);
+                                setOpenLot(null);
+                              }}
+                            />
+                          </View>
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })}
               </Panel>
+              {filteredSortedLots.length > 10 ? (
+                <SecondaryButton
+                  label={showAllLots ? 'Daha az göster' : `Tümünü göster (${filteredSortedLots.length})`}
+                  small
+                  onPress={() => setShowAllLots((v) => !v)}
+                />
+              ) : null}
             </View>
           ) : null}
         </>
