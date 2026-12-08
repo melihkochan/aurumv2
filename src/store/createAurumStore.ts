@@ -16,6 +16,7 @@ import type {
   Note,
   PriceMap,
   Recurring,
+  ReminderPrefs,
   Transaction,
   TransactionDeduction,
   VaultDocument,
@@ -24,10 +25,19 @@ import { buildSampleData } from './sample';
 
 export type ThemePref = 'dark' | 'light';
 
+export const DEFAULT_REMINDERS: ReminderPrefs = {
+  upcomingDays: 7,
+  salaryAlerts: true,
+  billAlerts: true,
+  debtAlerts: true,
+  cardAlerts: true,
+};
+
 export interface Profile {
   name: string;
   hideBalances: boolean;
   theme: ThemePref;
+  reminders?: ReminderPrefs;
 }
 
 export interface AurumData {
@@ -131,7 +141,7 @@ export function uid(prefix = 'id'): string {
 
 export function freshData(nowIso: string = new Date().toISOString()): AurumData {
   return {
-    profile: { name: '', hideBalances: false, theme: 'dark' },
+    profile: { name: '', hideBalances: false, theme: 'dark', reminders: DEFAULT_REMINDERS },
     accounts: [
       { id: 'acc_bank', name: 'Banka Hesabı', kind: 'bank', currency: 'TRY', openingBalanceMinor: 0, createdAt: nowIso },
       { id: 'acc_cash', name: 'Nakit', kind: 'cash', currency: 'TRY', openingBalanceMinor: 0, createdAt: nowIso },

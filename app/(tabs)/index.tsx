@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   Bell,
+  CalendarDays,
   ChevronRight,
   Eye,
   EyeOff,
@@ -332,6 +333,27 @@ export default function OzetScreen() {
         </Pressable>
 
         <Pressable
+          onPress={() => router.push('/takvim')}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 13,
+            paddingVertical: 9,
+            borderRadius: RADIUS.pill,
+            backgroundColor: c.surface,
+            borderWidth: 1,
+            borderColor: c.border,
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
+          <CalendarDays size={14} color={c.gold} strokeWidth={1.9} />
+          <AText weight="semibold" style={{ fontSize: 12.5 }}>
+            Takvim
+          </AText>
+        </Pressable>
+
+        <Pressable
           onPress={() => router.push('/notlar')}
           style={({ pressed }) => ({
             flexDirection: 'row',
@@ -489,7 +511,17 @@ export default function OzetScreen() {
       {/* Yaklaşan Ödemeler */}
       {d.upcoming.length > 0 ? (
         <View style={{ gap: SPACING.sm }}>
-          <SectionTitle title="Yaklaşan ödemeler" />
+          <SectionTitle
+            title="Yaklaşan ödemeler"
+            right={
+              <Pressable onPress={() => router.push('/takvim')} style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                <AText weight="semibold" style={{ fontSize: 12.5, color: c.gold }}>
+                  Takvim
+                </AText>
+                <ChevronRight size={14} color={c.gold} />
+              </Pressable>
+            }
+          />
           <Panel padding={4}>
             {d.upcoming.slice(0, 4).map((u, i) => (
               <View key={`${u.rule.id}-${u.date}`} style={{ paddingHorizontal: SPACING.md }}>

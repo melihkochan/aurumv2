@@ -15,9 +15,19 @@ export interface Account {
   openingBalanceMinor: number;
   /** Kredi kartı için isteğe bağlı toplam limit (kuruş) */
   creditLimitMinor?: number;
+  /** Kredi kartı aylık son ödeme günü (1-31) */
+  paymentDueDay?: number;
   /** Arşivlenen hesaplar ana listede gizlenir ama net varlık ve geçmiş korunur. */
   archived?: boolean;
   createdAt: string;
+}
+
+export interface ReminderPrefs {
+  upcomingDays: number;
+  salaryAlerts: boolean;
+  billAlerts: boolean;
+  debtAlerts: boolean;
+  cardAlerts: boolean;
 }
 
 export type CategoryKind = 'income' | 'expense';

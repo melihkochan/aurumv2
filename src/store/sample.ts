@@ -33,7 +33,16 @@ export function buildSampleData(today: ISODate = todayISO()): Omit<AurumData, 'p
   const accounts: Account[] = [
     { id: 'acc_bank', name: 'Garanti BBVA', kind: 'bank', currency: 'TRY', openingBalanceMinor: 8_270_000, createdAt: nowIso },
     { id: 'acc_cash', name: 'Nakit Kasa', kind: 'cash', currency: 'TRY', openingBalanceMinor: 500_000, createdAt: nowIso },
-    { id: 'acc_card', name: 'Kredi Kartı', kind: 'card', currency: 'TRY', openingBalanceMinor: 0, createdAt: nowIso },
+    {
+      id: 'acc_card',
+      name: 'Kredi Kartı',
+      kind: 'card',
+      currency: 'TRY',
+      openingBalanceMinor: 0,
+      creditLimitMinor: 7_500_000,
+      paymentDueDay: 20,
+      createdAt: nowIso,
+    },
   ];
 
   const spend: Array<[number, number, string, number, string, string]> = [

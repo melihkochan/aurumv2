@@ -1,32 +1,69 @@
-import { AlertTriangle, Bell, CalendarClock, Target } from 'lucide-react-native';
-import React from 'react';
-import { View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { AlertTriangle, Bell, CalendarClock, CalendarDays, Target } from 'lucide-react-native';
+import React, { useMemo } from 'react';
+import { Pressable, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
 import { Money } from '@/components/ui/Money';
-import { DetailPageHeader } from '@/components/ui/PageHeader';
+import { DetailPageHeader, HeaderActionPill } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
 import { EmptyCard } from '@/components/ui/Parts';
 import { Screen, SectionTitle } from '@/components/ui/Screen';
-import { dayLabelTR } from '@/domain/dates';
+import { buildCalendarMonth, filterUpcomingAlerts } from '@/domain/calendar';
+import { addDaysISO, addMonthsKey, dayLabelTR, monthKey } from '@/domain/dates';
 import { goalProgress } from '@/domain/engine';
 import { formatMoney } from '@/domain/money';
+import { DEFAULT_REMINDERS } from '@/store/createAurumStore';
 import { useAurum } from '@/store/useAurum';
 import { useDerived } from '@/store/useDerived';
 import { useColors } from '@/theme/colors';
+import { RADIUS } from '@/theme/radius';
 import { SPACING } from '@/theme/spacing';
 
 export default function BildirimlerScreen() {
   const c = useColors();
+  const router = useRouter();
   const goals = useAurum((s) => s.goals);
+  const recurring = useAurum((s) => s.recurring);
+  const accounts = useAurum((s) => s.accounts);
+  const debts = useAurum((s) => s.debts);
+  const transactions = useAurum((s) => s.transactions);
+  const prices = useAurum((s) => s.prices);
   const hidden = useAurum((s) => s.profile.hideBalances);
+  const prefs = useAurum((s) => s.profile.reminders ?? DEFAULT_REMINDERS);
   const d = useDerived();
+
+  const calendarAlerts = useMemo(() => {
+    const m1 = monthKey(d.today);
+    const m2 = monthKey(addDaysISO(d.today, prefs.upcomingDays));
+    const data1 = buildCalendarMonth(m1, d.today, {
+      recurring,
+      accounts,
+      balances: d.balances,
+      debts,
+      prices,
+      transactions,
+    });
+    const combined = [...data1.events];
+    if (m2 !== m1 && m2 === addMonthsKey(m1, 1)) {
+      const data2 = buildCalendarMonth(m2, d.today, {
+        recurring,
+        accounts,
+        balances: d.balances,
+        debts,
+        prices,
+        transactions,
+      });
+      combined.push(...data2.events);
+    }
+    return filterUpcomingAlerts(combined, d.today, prefs);
+  }, [d.today, d.balances, recurring, accounts, debts, prices, transactions, prefs]);
 
   const spendHigh = d.cf.incomeMinor > 0 && d.cf.expenseMinor > d.cf.incomeMinor * 0.8;
   const goalAlerts = goals
     .map((g) => ({ goal: g, progress: goalProgress(g, d.today) }))
     .filter((x) => !x.progress.done && x.progress.monthlyNeededMinor);
 
-  const hasAny = spendHigh || d.upcoming.length > 0 || goalAlerts.length > 0;
+  const hasAny = spendHigh || calendarAlerts.length > 0 || goalAlerts.length > 0;
 
   return (
     <Screen
@@ -34,14 +71,22 @@ export default function BildirimlerScreen() {
       header={
         <DetailPageHeader
           title="Bildirimler"
-          subtitle="Yaklaşan ödemeler, bütçe ve hedef uyarıları"
+          subtitle={`Önümüzdeki ${prefs.upcomingDays} gün · takvim & bütçe uyarıları`}
+          right={
+            <HeaderActionPill
+              label="Takvim"
+              icon={<CalendarDays size={14} color={c.gold} strokeWidth={2} />}
+              onPress={() => router.push('/takvim')}
+              accessibilityLabel="Finans takvimini aç"
+            />
+          }
         />
       }
     >
       {!hasAny ? (
         <EmptyCard
           title="Her şey yolunda"
-          text="Yaklaşan düzenli ödeme ya da bütçe uyarısı olduğunda burada görünecek."
+          text="Yaklaşan ödeme, kredi kartı vadesi, borç ya da bütçe uyarısı olduğunda burada görünecek."
         />
       ) : null}
 
@@ -59,33 +104,66 @@ export default function BildirimlerScreen() {
         </Panel>
       ) : null}
 
-      {d.upcoming.length > 0 ? (
+      {calendarAlerts.length > 0 ? (
         <View style={{ gap: SPACING.sm }}>
-          <SectionTitle title={`Yaklaşan ödemeler & gelirler (${d.upcoming.length})`} />
-          {d.upcoming.map((u) => (
-            <Panel key={`${u.rule.id}-${u.date}`} gap={6}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                  <CalendarClock size={17} color={u.rule.kind === 'income' ? c.pos : c.gold} />
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <AText weight="semibold" style={{ fontSize: 14 }} numberOfLines={1}>
-                      {u.rule.name}
-                    </AText>
-                    <AText weight="medium" muted style={{ fontSize: 12 }}>
-                      {dayLabelTR(u.date, d.today)}
-                      {u.installmentLabel ? ` · ${u.installmentLabel} taksit` : ''}
-                    </AText>
+          <SectionTitle title={`Yaklaşan & vadesi gelenler (${calendarAlerts.length})`} />
+          {calendarAlerts.map((ev) => (
+            <Pressable
+              key={ev.id}
+              onPress={() => {
+                if (ev.kind === 'card_due' && ev.accountId) {
+                  router.push({ pathname: '/hesap/[id]', params: { id: ev.accountId } });
+                } else if (ev.kind === 'debt_owe' || ev.kind === 'debt_owed') {
+                  router.push('/kasa?tab=debts');
+                } else {
+                  router.push('/takvim');
+                }
+              }}
+              style={({ pressed }) => ({ opacity: pressed ? 0.78 : 1 })}
+            >
+              <Panel gap={6}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                    <CalendarClock
+                      size={17}
+                      color={ev.direction === 'in' ? c.pos : ev.status === 'overdue' ? c.warning : c.gold}
+                    />
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <AText weight="semibold" style={{ fontSize: 14 }} numberOfLines={1}>
+                          {ev.title}
+                        </AText>
+                        {ev.status === 'overdue' ? (
+                          <View
+                            style={{
+                              paddingHorizontal: 6,
+                              paddingVertical: 1,
+                              borderRadius: RADIUS.pill,
+                              backgroundColor: c.warningSoft,
+                            }}
+                          >
+                            <AText weight="semibold" style={{ fontSize: 10, color: c.warning }}>
+                              Gecikti
+                            </AText>
+                          </View>
+                        ) : null}
+                      </View>
+                      <AText weight="medium" muted style={{ fontSize: 12 }} numberOfLines={1}>
+                        {dayLabelTR(ev.date, d.today)} · {ev.subtitle}
+                      </AText>
+                    </View>
                   </View>
+                  <Money
+                    minor={ev.direction === 'in' ? ev.amountMinor : -ev.amountMinor}
+                    tone="auto"
+                    signed={ev.direction === 'in'}
+                    weight="bold"
+                    size={14.5}
+                    decimals={false}
+                  />
                 </View>
-                <Money
-                  minor={u.rule.kind === 'income' ? u.rule.amountMinor : -u.rule.amountMinor}
-                  tone="auto"
-                  signed={u.rule.kind === 'income'}
-                  weight="bold"
-                  size={14.5}
-                />
-              </View>
-            </Panel>
+              </Panel>
+            </Pressable>
           ))}
         </View>
       ) : null}

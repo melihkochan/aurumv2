@@ -37,6 +37,7 @@ export function AccountSheet() {
   const [currency, setCurrency] = useState<Currency>('TRY');
   const [opening, setOpening] = useState('');
   const [creditLimit, setCreditLimit] = useState('');
+  const [dueDay, setDueDay] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -47,12 +48,14 @@ export function AccountSheet() {
       setCurrency(editingAcc.currency);
       setOpening(minorToInput(editingAcc.openingBalanceMinor));
       setCreditLimit(editingAcc.creditLimitMinor ? minorToInput(editingAcc.creditLimitMinor) : '');
+      setDueDay(editingAcc.paymentDueDay ? String(editingAcc.paymentDueDay) : '');
     } else {
       setName('');
       setKind('bank');
       setCurrency('TRY');
       setOpening('');
       setCreditLimit('');
+      setDueDay('');
     }
     setError('');
   }, [visible, editingAcc]);
@@ -64,6 +67,11 @@ export function AccountSheet() {
       : parseAmountToMinor(opening);
     const limitVal = kind === 'card' ? parseAmountToMinor(creditLimit) : 0;
     const creditLimitMinor = limitVal > 0 ? limitVal : undefined;
+    const parsedDay = Number(dueDay);
+    const paymentDueDay =
+      kind === 'card' && Number.isFinite(parsedDay) && parsedDay >= 1
+        ? Math.min(31, Math.max(1, Math.round(parsedDay)))
+        : undefined;
     if (editingAcc) {
       aurumStore.getState().updateAccount(editingAcc.id, {
         name: name.trim(),
@@ -71,6 +79,7 @@ export function AccountSheet() {
         currency,
         openingBalanceMinor: raw,
         creditLimitMinor,
+        paymentDueDay,
       });
     } else {
       aurumStore.getState().addAccount({
@@ -79,6 +88,7 @@ export function AccountSheet() {
         currency,
         openingBalanceMinor: raw,
         creditLimitMinor,
+        paymentDueDay,
       });
     }
     success();
@@ -112,13 +122,22 @@ export function AccountSheet() {
         placeholder="0,00"
       />
       {kind === 'card' ? (
-        <Field
-          label="Kart limiti (isteğe bağlı)"
-          value={creditLimit}
-          onChangeText={(t) => setCreditLimit(t.replace(/[^0-9.,]/g, ''))}
-          keyboardType="decimal-pad"
-          placeholder="ör. 75.000,00"
-        />
+        <>
+          <Field
+            label="Kart limiti (isteğe bağlı)"
+            value={creditLimit}
+            onChangeText={(t) => setCreditLimit(t.replace(/[^0-9.,]/g, ''))}
+            keyboardType="decimal-pad"
+            placeholder="ör. 75.000,00"
+          />
+          <Field
+            label="Son ödeme günü (1–31, isteğe bağlı)"
+            value={dueDay}
+            onChangeText={(t) => setDueDay(t.replace(/[^0-9]/g, '').slice(0, 2))}
+            keyboardType="number-pad"
+            placeholder="ör. 20"
+          />
+        </>
       ) : null}
       {error ? (
         <AText weight="semibold" style={{ fontSize: 13, color: c.neg }}>
