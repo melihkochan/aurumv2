@@ -1,5 +1,14 @@
 import React from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
 import { useColors } from '@/theme/colors';
@@ -11,22 +20,28 @@ interface SheetProps {
   visible: boolean;
   title: string;
   onClose: () => void;
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }
 
-/** Alttan açılan, klavye ve güvenli alan uyumlu modal sayfa. */
-export function Sheet({ visible, title, onClose, children }: SheetProps) {
+/** Alttan açılan, klavye, sabit aksiyon alanı ve güvenli alan uyumlu modal sayfa. */
+export function Sheet({ visible, title, onClose, footer, children }: SheetProps) {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
-  const maxSheetHeight = Math.round(height * 0.88);
+  const maxSheetHeight = Math.round(height * 0.9);
+
+  const handleClose = () => {
+    Keyboard.dismiss();
+    onClose();
+  };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose} statusBarTranslucent>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.65)' }}>
-        <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Kapat" />
+        <Pressable style={{ flex: 1 }} onPress={handleClose} accessibilityLabel="Kapat" />
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={{ width: '100%', alignItems: 'center' }}
         >
           <View
@@ -62,7 +77,7 @@ export function Sheet({ visible, title, onClose, children }: SheetProps) {
                 {title}
               </AText>
               <Pressable
-                onPress={onClose}
+                onPress={handleClose}
                 accessibilityLabel="Kapat"
                 style={({ pressed }) => ({
                   width: 32,
@@ -85,12 +100,27 @@ export function Sheet({ visible, title, onClose, children }: SheetProps) {
               contentContainerStyle={{
                 paddingHorizontal: SPACING.lg,
                 paddingTop: SPACING.base,
-                paddingBottom: Math.max(insets.bottom, 16) + 12,
+                paddingBottom: footer ? SPACING.base : Math.max(insets.bottom, 16) + 12,
                 gap: SPACING.base,
               }}
             >
               {children}
             </ScrollView>
+            {footer ? (
+              <View
+                style={{
+                  paddingHorizontal: SPACING.lg,
+                  paddingTop: SPACING.md,
+                  paddingBottom: Math.max(insets.bottom, 14) + 6,
+                  borderTopWidth: 1,
+                  borderTopColor: c.border,
+                  backgroundColor: c.surface,
+                  gap: SPACING.sm,
+                }}
+              >
+                {footer}
+              </View>
+            ) : null}
           </View>
         </KeyboardAvoidingView>
       </View>

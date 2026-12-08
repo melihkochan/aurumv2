@@ -23,9 +23,11 @@ import { GoalSheet } from '@/features/add/GoalSheet';
 import { DebtPaymentSheet } from '@/features/debts/DebtPaymentSheet';
 import { DebtSheet } from '@/features/debts/DebtSheet';
 import { DocumentUploadSheet } from '@/features/documents/DocumentUploadSheet';
+import { ToastBanner } from '@/components/ui/ToastBanner';
 import { ReportExportSheet } from '@/features/reports/ReportExportSheet';
 import { TxDetailSheet } from '@/features/transactions/TxDetailSheet';
 import { useMarketSync } from '@/lib/marketClient';
+import { configureNotifications } from '@/lib/notifications';
 import { useAuth } from '@/store/useAuth';
 import { aurumStore, useAurum } from '@/store/useAurum';
 import { useColors } from '@/theme/colors';
@@ -58,6 +60,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (hydrated) {
+      configureNotifications();
       aurumStore.getState().processRecurring();
       void useAuth.getState().init();
       void useMarketSync.getState().refresh(false);
@@ -94,6 +97,7 @@ export default function RootLayout() {
             <DocumentUploadSheet />
             <DocumentPreviewModal />
             <ReportExportSheet />
+            <ToastBanner />
             <StatusBar style={c.dark ? 'light' : 'dark'} />
           </View>
         </HeroUINativeProvider>

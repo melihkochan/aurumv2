@@ -19,6 +19,11 @@ export interface UploadContext {
   defaultTitle?: string;
 }
 
+export interface ToastState {
+  message: string;
+  tone: 'success' | 'info' | 'error';
+}
+
 interface UiState {
   sheet: SheetName;
   addMode: AddMode;
@@ -27,6 +32,7 @@ interface UiState {
   selectedTxId: string | null;
   uploadContext: UploadContext | null;
   previewDocumentId: string | null;
+  toast: ToastState | null;
   openAdd: (mode?: AddMode) => void;
   openGoal: () => void;
   openAccount: (editId?: string) => void;
@@ -37,8 +43,12 @@ interface UiState {
   openDocumentPreview: (docId: string) => void;
   closeDocumentPreview: () => void;
   openReportExport: () => void;
+  showToast: (message: string, tone?: ToastState['tone']) => void;
+  clearToast: () => void;
   close: () => void;
 }
+
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useUi = create<UiState>((set) => ({
   sheet: null,
@@ -48,6 +58,7 @@ export const useUi = create<UiState>((set) => ({
   selectedTxId: null,
   uploadContext: null,
   previewDocumentId: null,
+  toast: null,
   openAdd: (mode = 'expense') => set({ sheet: 'add', addMode: mode }),
   openGoal: () => set({ sheet: 'goal' }),
   openAccount: (editId) => set({ sheet: 'account', editingAccountId: editId ?? null }),
@@ -58,5 +69,18 @@ export const useUi = create<UiState>((set) => ({
   openDocumentPreview: (docId) => set({ previewDocumentId: docId }),
   closeDocumentPreview: () => set({ previewDocumentId: null }),
   openReportExport: () => set({ sheet: 'report-export' }),
+  showToast: (message, tone = 'success') => {
+    if (toastTimer) clearTimeout(toastTimer);
+    set({ toast: { message, tone } });
+    toastTimer = setTimeout(() => {
+      toastTimer = null;
+      set({ toast: null });
+    }, 2600);
+  },
+  clearToast: () => {
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = null;
+    set({ toast: null });
+  },
   close: () => set({ sheet: null, uploadContext: null, editingAccountId: null }),
 }));

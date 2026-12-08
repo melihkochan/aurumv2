@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Keyboard, Pressable, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
 import { Chip, ChipRow, Field, FieldLabel } from '@/components/ui/Controls';
 import { GoldButton } from '@/components/ui/Parts';
@@ -26,6 +26,7 @@ export function GoalSheet() {
   const c = useColors();
   const visible = useUi((s) => s.sheet) === 'goal';
   const close = useUi((s) => s.close);
+  const showToast = useUi((s) => s.showToast);
   const [title, setTitle] = useState('');
   const [target, setTarget] = useState('');
   const [saved, setSaved] = useState('');
@@ -54,12 +55,25 @@ export function GoalSheet() {
       savedMinor: parseAmountToMinor(saved),
       targetOn: dateInMonths(months),
     });
+    Keyboard.dismiss();
     success();
+    showToast('Hedef oluşturuldu');
     close();
   };
 
+  const footer = (
+    <>
+      {error ? (
+        <AText weight="semibold" style={{ fontSize: 13, color: c.neg }}>
+          {error}
+        </AText>
+      ) : null}
+      <GoldButton label="Hedefi oluştur" onPress={submit} />
+    </>
+  );
+
   return (
-    <Sheet visible={visible} title="Yeni hedef" onClose={close}>
+    <Sheet visible={visible} title="Yeni hedef" onClose={close} footer={footer}>
       <Field label="Hedef adı" value={title} onChangeText={setTitle} placeholder="ör. Tatil, Yeni telefon" />
       <View style={{ flexDirection: 'row', gap: SPACING.md }}>
         <View style={{ flex: 1 }}>
@@ -106,12 +120,6 @@ export function GoalSheet() {
           ))}
         </View>
       </View>
-      {error ? (
-        <AText weight="semibold" style={{ fontSize: 13, color: c.neg }}>
-          {error}
-        </AText>
-      ) : null}
-      <GoldButton label="Hedefi oluştur" onPress={submit} />
     </Sheet>
   );
 }

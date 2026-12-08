@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Keyboard, Pressable, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
 import { Chip, ChipRow, Field, FieldLabel } from '@/components/ui/Controls';
 import { GoldButton } from '@/components/ui/Parts';
@@ -26,6 +26,7 @@ export function DebtPaymentSheet() {
   const visible = useUi((s) => s.sheet) === 'debt-payment';
   const debtId = useUi((s) => s.selectedDebtId);
   const close = useUi((s) => s.close);
+  const showToast = useUi((s) => s.showToast);
 
   const debts = useAurum((s) => s.debts);
   const accounts = useAurum((s) => s.accounts);
@@ -84,15 +85,29 @@ export function DebtPaymentSheet() {
       fundingAccountId: accountId ?? undefined,
       note: note.trim() || undefined,
     });
+    Keyboard.dismiss();
     success();
+    showToast('Ödeme kaydedildi');
     close();
   };
+
+  const footer = (
+    <>
+      {error ? (
+        <AText weight="semibold" style={{ fontSize: 13, color: c.neg }}>
+          {error}
+        </AText>
+      ) : null}
+      <GoldButton label="Kaydet" onPress={submit} />
+    </>
+  );
 
   return (
     <Sheet
       visible={visible}
       title={debt.direction === 'owe' ? 'Ödeme / Alım gir' : 'Tahsilat gir'}
       onClose={close}
+      footer={footer}
     >
       <View
         style={{
@@ -215,13 +230,6 @@ export function DebtPaymentSheet() {
       </View>
 
       <Field label="Not (opsiyonel)" value={note} onChangeText={setNote} placeholder="ör. Kuyumcukent'ten alındı" />
-
-      {error ? (
-        <AText weight="semibold" style={{ fontSize: 13, color: c.neg }}>
-          {error}
-        </AText>
-      ) : null}
-      <GoldButton label="Kaydet" onPress={submit} />
     </Sheet>
   );
 }

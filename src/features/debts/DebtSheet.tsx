@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
 import { Chip, ChipRow, Field, FieldLabel, Segmented } from '@/components/ui/Controls';
 import { GoldButton } from '@/components/ui/Parts';
@@ -40,6 +40,7 @@ export function DebtSheet() {
   const c = useColors();
   const visible = useUi((s) => s.sheet) === 'debt';
   const close = useUi((s) => s.close);
+  const showToast = useUi((s) => s.showToast);
   const prices = useAurum((s) => s.prices);
 
   const [direction, setDirection] = useState<DebtDirection>('owe');
@@ -84,12 +85,25 @@ export function DebtSheet() {
       dueOn: dueDateInMonths(dueMonths),
       note: note.trim() || undefined,
     });
+    Keyboard.dismiss();
     success();
+    showToast(direction === 'owe' ? 'Borç kaydedildi' : 'Alacak kaydedildi');
     close();
   };
 
+  const footer = (
+    <>
+      {error ? (
+        <AText weight="semibold" style={{ fontSize: 13, color: c.neg }}>
+          {error}
+        </AText>
+      ) : null}
+      <GoldButton label="Kaydet" onPress={submit} />
+    </>
+  );
+
   return (
-    <Sheet visible={visible} title="Yeni borç / alacak" onClose={close}>
+    <Sheet visible={visible} title="Yeni borç / alacak" onClose={close} footer={footer}>
       <Segmented
         options={[
           { key: 'owe', label: 'Borcum' },
@@ -173,13 +187,6 @@ export function DebtSheet() {
       </View>
 
       <Field label="Not (opsiyonel)" value={note} onChangeText={setNote} placeholder="ör. Düğün desteği" />
-
-      {error ? (
-        <AText weight="semibold" style={{ fontSize: 13, color: c.neg }}>
-          {error}
-        </AText>
-      ) : null}
-      <GoldButton label="Kaydet" onPress={submit} />
     </Sheet>
   );
 }

@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, Switch, TextInput, View } from 'react-native';
+import { Keyboard, Platform, Pressable, Switch, TextInput, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
 import { Chip, ChipRow, Field, FieldLabel, Segmented } from '@/components/ui/Controls';
 import { GoldButton } from '@/components/ui/Parts';
@@ -51,8 +51,10 @@ export function AddSheet() {
   const mode = useUi((s) => s.addMode);
   const close = useUi((s) => s.close);
   const openAdd = useUi((s) => s.openAdd);
+  const showToast = useUi((s) => s.showToast);
 
   const accounts = useAurum((s) => s.accounts);
+  const activeAccounts = useMemo(() => accounts.filter((a) => !a.archived), [accounts]);
   const categories = useAurum((s) => s.categories);
   const prices = useAurum((s) => s.prices);
   const lots = useAurum((s) => s.lots);
@@ -97,8 +99,8 @@ export function AddSheet() {
     setDedLabel('İcra');
     setDedAmount('');
     setError('');
-    setAccountId(accounts[0]?.id ?? '');
-    setToAccountId(accounts[1]?.id ?? accounts[0]?.id ?? '');
+    setAccountId(activeAccounts[0]?.id ?? accounts[0]?.id ?? '');
+    setToAccountId(activeAccounts[1]?.id ?? accounts[1]?.id ?? accounts[0]?.id ?? '');
     setAssetKey('quarterGold');
     setUnitPrice(priceToInput(prices.quarterGold));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -142,7 +144,9 @@ export function AddSheet() {
         note: note.trim() || undefined,
         fundingAccountId: funding ?? undefined,
       });
+      Keyboard.dismiss();
       success();
+      showToast('Varlık işlemi kaydedildi');
       return close();
     }
 
@@ -161,7 +165,9 @@ export function AddSheet() {
         occurredOn: date,
         status: isFuture ? 'planned' : 'done',
       });
+      Keyboard.dismiss();
       success();
+      showToast('Transfer kaydedildi');
       return close();
     }
 
@@ -198,7 +204,17 @@ export function AddSheet() {
         status: isFuture ? 'planned' : 'done',
       });
     }
+    Keyboard.dismiss();
     success();
+    showToast(
+      repeat
+        ? 'Tekrarlayan plan eklendi'
+        : isFuture
+          ? 'Planlı işlem kaydedildi'
+          : kind === 'income'
+            ? 'Gelir kaydedildi'
+            : 'Gider kaydedildi',
+    );
     close();
   };
 
@@ -232,8 +248,19 @@ export function AddSheet() {
 
   const amountWidth = Math.min(250, Math.max(84, (amount || '0').length * 26 + 24));
 
+  const footer = (
+    <>
+      {error ? (
+        <AText weight="semibold" style={{ fontSize: 13, color: c.neg }}>
+          {error}
+        </AText>
+      ) : null}
+      <GoldButton label="Kaydet" onPress={submit} />
+    </>
+  );
+
   return (
-    <Sheet visible={visible} title={TITLES[mode]} onClose={close}>
+    <Sheet visible={visible} title={TITLES[mode]} onClose={close} footer={footer}>
       <Segmented options={MODES} value={mode} onChange={(m) => openAdd(m)} />
 
       {mode !== 'asset' ? (
@@ -253,6 +280,7 @@ export function AddSheet() {
               value={amount}
               onChangeText={(t) => setAmount(cleanNumber(t))}
               keyboardType="decimal-pad"
+              returnKeyType="done"
               placeholder="0"
               placeholderTextColor={c.placeholder}
               accessibilityLabel="Tutar"
@@ -265,7 +293,7 @@ export function AddSheet() {
                   color: mode === 'income' ? c.pos : mode === 'expense' ? c.text : c.gold,
                   fontFamily: FONT_FAMILY.bold,
                   fontVariant: ['tabular-nums'],
-                  outlineStyle: 'none',
+                  ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
                 } as never
               }
             />
@@ -569,12 +597,6 @@ export function AddSheet() {
         </View>
       ) : null}
 
-      {error ? (
-        <AText weight="semibold" style={{ fontSize: 13, color: c.neg }}>
-          {error}
-        </AText>
-      ) : null}
-      <GoldButton label="Kaydet" onPress={submit} />
     </Sheet>
   );
 }

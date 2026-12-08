@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
 import { Chip, ChipRow, Field, FieldLabel } from '@/components/ui/Controls';
 import { GoldButton } from '@/components/ui/Parts';
@@ -30,6 +30,7 @@ export function AccountSheet() {
   const visible = useUi((s) => s.sheet) === 'account';
   const editingId = useUi((s) => s.editingAccountId);
   const close = useUi((s) => s.close);
+  const showToast = useUi((s) => s.showToast);
   const editingAcc = useAurum((s) => (editingId ? s.accounts.find((a) => a.id === editingId) : undefined));
 
   const [name, setName] = useState('');
@@ -91,12 +92,25 @@ export function AccountSheet() {
         paymentDueDay,
       });
     }
+    Keyboard.dismiss();
     success();
+    showToast(editingAcc ? 'Hesap güncellendi' : 'Hesap eklendi');
     close();
   };
 
+  const footer = (
+    <>
+      {error ? (
+        <AText weight="semibold" style={{ fontSize: 13, color: c.neg }}>
+          {error}
+        </AText>
+      ) : null}
+      <GoldButton label={editingAcc ? 'Değişiklikleri kaydet' : 'Hesabı ekle'} onPress={submit} />
+    </>
+  );
+
   return (
-    <Sheet visible={visible} title={editingAcc ? 'Hesabı düzenle' : 'Yeni hesap'} onClose={close}>
+    <Sheet visible={visible} title={editingAcc ? 'Hesabı düzenle' : 'Yeni hesap'} onClose={close} footer={footer}>
       <Field label="Hesap adı" value={name} onChangeText={setName} placeholder="ör. Garanti, Cüzdan" />
       <View style={{ gap: SPACING.sm }}>
         <FieldLabel>Tür</FieldLabel>
@@ -139,12 +153,6 @@ export function AccountSheet() {
           />
         </>
       ) : null}
-      {error ? (
-        <AText weight="semibold" style={{ fontSize: 13, color: c.neg }}>
-          {error}
-        </AText>
-      ) : null}
-      <GoldButton label={editingAcc ? 'Değişiklikleri kaydet' : 'Hesabı ekle'} onPress={submit} />
     </Sheet>
   );
 }

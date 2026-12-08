@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, TextInput, View, type TextInputProps } from 'react-native';
+import { Platform, Pressable, ScrollView, TextInput, View, type TextInputProps } from 'react-native';
 import { useColors } from '@/theme/colors';
 import { RADIUS } from '@/theme/radius';
 import { SPACING } from '@/theme/spacing';
@@ -159,7 +159,7 @@ export function Field({ label, suffix, leftIcon, error, style, onFocus, onBlur, 
               fontSize: 15,
               color: c.text,
               fontFamily: FONT_FAMILY.medium,
-              outlineStyle: 'none',
+              ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
             } as never,
             style,
           ]}
