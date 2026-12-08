@@ -1,25 +1,23 @@
 import { useRouter } from 'expo-router';
-import { AlertTriangle, Bell, BellRing, CalendarClock, CalendarDays, Target } from 'lucide-react-native';
+import { AlertTriangle, BellRing, CalendarClock, CalendarDays, Target } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
 import { Money } from '@/components/ui/Money';
 import { DetailPageHeader, HeaderActionPill } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
-import { EmptyCard, GoldButton, SecondaryButton } from '@/components/ui/Parts';
+import { EmptyCard } from '@/components/ui/Parts';
 import { Screen, SectionTitle } from '@/components/ui/Screen';
 import { buildCalendarMonth, filterUpcomingAlerts } from '@/domain/calendar';
 import { addDaysISO, addMonthsKey, dayLabelTR, monthKey } from '@/domain/dates';
 import {
   buildGoalReminders,
-  buildSampleTestNotification,
   buildScheduledNotificationPlan,
   formatCountdownTR,
 } from '@/domain/reminders';
 import { success, tap } from '@/lib/haptics';
 import {
   getNotificationPermissionStatus,
-  sendTestNotification,
   syncFinancialNotifications,
 } from '@/lib/notifications';
 import { DEFAULT_REMINDERS } from '@/store/createAurumStore';
@@ -45,8 +43,6 @@ export default function BildirimlerScreen() {
   const d = useDerived();
 
   const [permStatus, setPermStatus] = useState<'granted' | 'denied' | 'undetermined' | 'web'>('undetermined');
-  const [notifInfo, setNotifInfo] = useState<string | null>(null);
-  const [busyTest, setBusyTest] = useState(false);
 
   useEffect(() => {
     void getNotificationPermissionStatus().then(setPermStatus);
@@ -98,36 +94,6 @@ export default function BildirimlerScreen() {
     [d.today, prefs, horizonEvents, goals, hidden],
   );
 
-  const testPreview = useMemo(
-    () =>
-      buildSampleTestNotification({
-        today: d.today,
-        calendarEvents: calendarAlerts,
-        goals,
-        hidden,
-      }),
-    [d.today, calendarAlerts, goals, hidden],
-  );
-
-  const handleTestNotification = async () => {
-    tap();
-    setBusyTest(true);
-    try {
-      const res = await sendTestNotification(3, testPreview);
-      setNotifInfo(res.message);
-      const nextPerm = await getNotificationPermissionStatus();
-      setPermStatus(nextPerm);
-      if (res.ok) {
-        success();
-        showToast('Test bildirimi 3 saniye içinde gönderilecek', 'info');
-      } else {
-        showToast(res.message, 'info');
-      }
-    } finally {
-      setBusyTest(false);
-    }
-  };
-
   const handleSyncReminders = async () => {
     tap();
     const res = await syncFinancialNotifications(scheduledPlan, { requestPermission: true });
@@ -136,16 +102,13 @@ export default function BildirimlerScreen() {
     if (!res.granted) {
       const msg =
         permStatus === 'web'
-          ? `Mobilde ${scheduledPlan.length} hatırlatma (hedef, borç, kart, fatura) zamanlanmaya hazır.`
+          ? `Mobilde ${scheduledPlan.length} hatırlatma otomatik zamanlanmaya hazır.`
           : 'Bildirim izni gerekli.';
-      setNotifInfo(msg);
       showToast(msg, 'info');
       return;
     }
-    const msg = `${res.scheduled} yaklaşan hatırlatma telefona zamanlandı.`;
-    setNotifInfo(msg);
     success();
-    showToast(msg);
+    showToast(`${res.scheduled} yaklaşan hatırlatma zamanlandı`);
   };
 
   const spendHigh = d.cf.incomeMinor > 0 && d.cf.expenseMinor > d.cf.incomeMinor * 0.8;
@@ -153,14 +116,14 @@ export default function BildirimlerScreen() {
   const endWindowISO = addDaysISO(d.today, prefs.upcomingDays);
   const inWindowEvents = calendarAlerts.filter((e) => e.date <= endWindowISO || e.status === 'overdue');
 
-  const permBadge =
+  const permLabel =
     permStatus === 'granted'
-      ? { label: 'Açık', bg: c.posSoft, fg: c.pos }
+      ? 'Açık'
       : permStatus === 'denied'
-        ? { label: 'Kapalı', bg: c.negSoft, fg: c.neg }
+        ? 'Kapalı'
         : permStatus === 'web'
-          ? { label: 'Tarayıcı', bg: c.surface2, fg: c.muted }
-          : { label: 'İzin bekleniyor', bg: c.goldSoft, fg: c.gold };
+          ? 'Web Önizleme'
+          : 'İzin Bekliyor';
 
   return (
     <Screen
@@ -180,52 +143,39 @@ export default function BildirimlerScreen() {
         />
       }
     >
-      {/* Yerel Telefon Bildirim Kontrolü */}
-      <Panel padding={SPACING.base} gap={SPACING.md}>
+      {/* İnce Bildirim Durum Çubuğu */}
+      <Panel elevated padding={12}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-            <BellRing size={16} color={c.gold} />
-            <AText weight="bold" style={{ fontSize: 14 }}>
-              Akıllı telefon bildirimleri
-            </AText>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+            <BellRing size={17} color={permStatus === 'granted' ? c.pos : c.gold} />
+            <View style={{ flex: 1, gap: 1 }}>
+              <AText weight="semibold" style={{ fontSize: 13.5 }} numberOfLines={1}>
+                Telefon bildirimleri · {permLabel}
+              </AText>
+              <AText weight="medium" muted style={{ fontSize: 11.5 }} numberOfLines={1}>
+                {permStatus === 'granted'
+                  ? `${scheduledPlan.length} hatırlatma otomatik zamanlandı`
+                  : `${scheduledPlan.length} hatırlatma hazır · Cihazda aç`}
+              </AText>
+            </View>
           </View>
-          <View
-            style={{
-              paddingHorizontal: 9,
-              paddingVertical: 3,
-              borderRadius: RADIUS.pill,
-              backgroundColor: permBadge.bg,
-            }}
-          >
-            <AText weight="semibold" style={{ fontSize: 11, color: permBadge.fg }}>
-              {permBadge.label}
-            </AText>
-          </View>
-        </View>
-        <AText weight="medium" muted style={{ fontSize: 12.5, lineHeight: 18 }}>
-          Hedef geri sayımları, borç/alacak vadeleri, kredi kartı ve fatura hatırlatmaları ({scheduledPlan.length} planlı bildirim) cihazda otomatik güncellenir.
-        </AText>
-        <View style={{ gap: SPACING.sm }}>
-          <GoldButton
-            label="Test Bildirimi Gönder (3 sn)"
-            variant="soft"
-            small
-            loading={busyTest}
-            icon={<Bell size={15} color={c.gold} />}
-            onPress={() => void handleTestNotification()}
-          />
-          <SecondaryButton
-            label="Hatırlatmaları Planla & Güncelle"
-            small
-            icon={<CalendarClock size={15} color={c.text} />}
+          <Pressable
             onPress={() => void handleSyncReminders()}
-          />
+            style={({ pressed }) => ({
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: RADIUS.pill,
+              backgroundColor: c.goldSoft,
+              borderWidth: 1,
+              borderColor: c.goldBorder,
+              opacity: pressed ? 0.76 : 1,
+            })}
+          >
+            <AText weight="bold" style={{ fontSize: 12, color: c.gold }}>
+              {permStatus === 'granted' ? 'Güncelle' : 'Aç'}
+            </AText>
+          </Pressable>
         </View>
-        {notifInfo ? (
-          <AText weight="medium" style={{ fontSize: 12, color: c.gold }}>
-            {notifInfo}
-          </AText>
-        ) : null}
       </Panel>
 
       {!hasAny ? (
