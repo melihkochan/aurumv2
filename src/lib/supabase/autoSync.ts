@@ -6,7 +6,7 @@ import {
   isLocalDataPristine,
   mergeCloudAndLocalData,
 } from '@/domain/cloudSync';
-import { extractAurumData } from '@/store/createAurumStore';
+import { extractAurumData, stripSampleData } from '@/store/createAurumStore';
 import { aurumStore } from '@/store/useAurum';
 import { getSupabaseClient } from './client';
 import { pullCloudSnapshot, pushLocalSnapshotToCloud } from './sync';
@@ -237,21 +237,35 @@ export async function bootstrapCloudForUser(userId: string): Promise<boolean> {
       const pristine = isLocalDataPristine(local);
 
       if (!cloud.hasData) {
-        // İlk bulut kurulumu: cihazdaki veriyi buluta yükle
-        await pushLocalSnapshotToCloud(local, userId, supabase, {
+        // İlk bulut kurulumu: varsa eski demo kayıtlarını temizle ve cihazdaki veriyi buluta yükle
+        const cleaned = stripSampleData(local);
+        if (computeSyncFingerprint(cleaned) !== computeSyncFingerprint(local)) {
+          applyWithGuard(cleaned);
+        }
+        await pushLocalSnapshotToCloud(cleaned, userId, supabase, {
           pruneDeleted: false,
           onDocumentUploaded: markUploadedDocWithGuard,
         });
       } else if (pristine && !pendingOffline) {
-        // Temiz cihaz (yeni telefon / yeni oturum): bulutu direkt uygula
+        // Temiz cihaz: buluttaki veriyi uygula ve eski sample_* demo kayıtları varsa buluttan da temizle
         const next = applyCloudSnapshotToLocal(local, cloud);
-        applyWithGuard(next);
+        const cleaned = stripSampleData(next);
+        const hadSampleData = computeSyncFingerprint(cleaned) !== computeSyncFingerprint(next);
+        applyWithGuard(cleaned);
+        if (hadSampleData) {
+          await pushLocalSnapshotToCloud(cleaned, userId, supabase, {
+            pruneDeleted: true,
+            onDocumentUploaded: markUploadedDocWithGuard,
+          });
+        }
       } else {
-        // İki tarafta da veri var veya çevrimdışı değişiklik birikmiş: kayıpsız birleştir ve gönder
+        // İki tarafta da veri var: birleştir, varsa sample_* demo kayıtlarını ayıkla ve gönder
         const merged = mergeCloudAndLocalData(local, cloud);
-        applyWithGuard(merged);
-        await pushLocalSnapshotToCloud(merged, userId, supabase, {
-          pruneDeleted: false,
+        const cleaned = stripSampleData(merged);
+        const hadSampleData = computeSyncFingerprint(cleaned) !== computeSyncFingerprint(merged);
+        applyWithGuard(cleaned);
+        await pushLocalSnapshotToCloud(cleaned, userId, supabase, {
+          pruneDeleted: hadSampleData,
           onDocumentUploaded: markUploadedDocWithGuard,
         });
       }
@@ -299,6 +313,59 @@ export async function syncNow(): Promise<boolean> {
     return pushNow(true);
   }
   return pullLatestInternal();
+}
+
+/**
+ * Cihazdaki ve bağlıysa Supabase bulutundaki tüm finansal verileri sıfırlar (profil & kurlar korunur).
+ */
+export async function wipeAllDataEverywhere(): Promise<boolean> {
+  clearDebounce();
+  rerunPushRequested = false;
+
+  if (inFlightPromise) {
+    await inFlightPromise.catch(() => false);
+  }
+
+  suppressLocalSync = true;
+  try {
+    aurumStore.getState().resetAll();
+  } finally {
+    suppressLocalSync = false;
+  }
+
+  const freshSnapshot = extractAurumData(aurumStore.getState());
+  const freshFp = computeSyncFingerprint(freshSnapshot);
+  lastObservedFingerprint = freshFp;
+
+  const userId = activeUserId;
+  const supabase = getSupabaseClient();
+  if (!userId || !supabase) {
+    await setPendingFlag(false);
+    report({ syncStatus: 'local-only', error: null });
+    return true;
+  }
+
+  report({ syncStatus: 'syncing', error: null });
+  try {
+    await pushLocalSnapshotToCloud(freshSnapshot, userId, supabase, { pruneDeleted: true });
+    lastSyncedFingerprint = freshFp;
+    bootstrappedUserId = userId;
+    lastPullAtMs = Date.now();
+    await setPendingFlag(false);
+    report({
+      syncStatus: 'synced',
+      lastSyncedAt: new Date().toISOString(),
+      error: null,
+    });
+    return true;
+  } catch (err) {
+    await setPendingFlag(true);
+    report({
+      syncStatus: isLikelyNetworkError(err) ? 'offline' : 'error',
+      error: err instanceof Error ? err.message : 'Bulut verileri sıfırlanamadı.',
+    });
+    return false;
+  }
 }
 
 export function resetAutoSyncSession() {

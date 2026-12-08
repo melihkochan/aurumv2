@@ -6,6 +6,7 @@ import {
   resetAutoSyncSession,
   setSyncStateHandler,
   syncNow as runSyncNow,
+  wipeAllDataEverywhere,
   type AutoSyncStatus,
 } from '@/lib/supabase/autoSync';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
@@ -56,6 +57,7 @@ interface AuthState {
   requestPasswordReset: (email: string) => Promise<boolean>;
   updatePassword: (newPassword: string) => Promise<boolean>;
   deleteAccount: () => Promise<boolean>;
+  wipeAllData: () => Promise<boolean>;
   syncNow: () => Promise<boolean>;
   migrateLocalToCloud: () => Promise<MigrationResult | null>;
   clearMessages: () => void;
@@ -274,6 +276,17 @@ export const useAuth = create<AuthState>((set, get) => {
         info: 'Bulut hesabın kalıcı olarak silindi.',
       });
       return true;
+    },
+
+    wipeAllData: async () => {
+      set({ loading: true, error: null, info: null });
+      const ok = await wipeAllDataEverywhere();
+      if (ok) {
+        set({ loading: false, info: 'Cihaz ve buluttaki tüm veriler sıfırlandı.' });
+      } else {
+        set({ loading: false });
+      }
+      return ok;
     },
 
     syncNow: async () => {

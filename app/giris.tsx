@@ -26,6 +26,7 @@ export default function GirisScreen() {
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState(storeState.profile.name || '');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmWipe, setConfirmWipe] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const localSummary = useMemo(() => summarizeLocalData(storeState), [storeState]);
@@ -180,6 +181,42 @@ export default function GirisScreen() {
                 if (ok) setNewPassword('');
               }}
             />
+          </Panel>
+
+          {/* Verileri Sıfırla (Cihaz + Bulut) */}
+          <Panel gap={SPACING.md}>
+            <AText weight="bold" style={{ fontSize: 15 }}>
+              Test Verilerini Sıfırla (Cihaz + Bulut)
+            </AText>
+            <AText weight="medium" muted style={{ fontSize: 12.5 }}>
+              Hesabın açık kalır; cihazdaki ve Supabase bulutundaki tüm işlemler, hesap bakiyeleri, lotlar, borçlar ve hedefler sıfırlanır.
+            </AText>
+            {confirmWipe ? (
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <SecondaryButton label="Vazgeç" small onPress={() => setConfirmWipe(false)} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <GoldButton
+                    label="Evet, sıfırla"
+                    small
+                    variant="danger"
+                    loading={auth.loading}
+                    onPress={async () => {
+                      const ok = await auth.wipeAllData();
+                      if (ok) setConfirmWipe(false);
+                    }}
+                  />
+                </View>
+              </View>
+            ) : (
+              <SecondaryButton
+                label="Cihaz + Bulut Verilerini Sıfırla"
+                small
+                icon={<Trash2 size={14} color={c.neg} />}
+                onPress={() => setConfirmWipe(true)}
+              />
+            )}
           </Panel>
 
           {/* Hesap Silme */}
