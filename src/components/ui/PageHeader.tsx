@@ -58,34 +58,15 @@ interface DashboardHeaderProps {
 }
 
 export function DashboardHeader({ title, subtitle, right }: DashboardHeaderProps) {
-  const c = useColors();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.md }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md, flex: 1 }}>
-        <View
-          style={{
-            width: 34,
-            height: 34,
-            borderRadius: RADIUS.sm,
-            backgroundColor: c.surface,
-            borderWidth: 1,
-            borderColor: c.goldBorder,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <AText weight="bold" style={{ fontSize: 15, color: c.gold }}>
-            A
-          </AText>
-        </View>
-        <View style={{ flex: 1, gap: 1 }}>
-          <AText weight="semibold" style={{ fontSize: 15 }} numberOfLines={1}>
-            {title}
-          </AText>
-          <AText weight="medium" muted style={{ fontSize: 12 }} numberOfLines={1}>
-            {subtitle}
-          </AText>
-        </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <AText weight="bold" style={{ fontSize: 19, letterSpacing: -0.35 }} numberOfLines={1}>
+          {title}
+        </AText>
+        <AText weight="medium" muted style={{ fontSize: 12.5 }} numberOfLines={1}>
+          {subtitle}
+        </AText>
       </View>
       {right}
     </View>

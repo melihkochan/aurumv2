@@ -27,7 +27,7 @@ import { ToastBanner } from '@/components/ui/ToastBanner';
 import { ReportExportSheet } from '@/features/reports/ReportExportSheet';
 import { TxDetailSheet } from '@/features/transactions/TxDetailSheet';
 import { useMarketSync } from '@/lib/marketClient';
-import { configureNotifications } from '@/lib/notifications';
+import { configureNotifications, startNotificationAutoSync } from '@/lib/notifications';
 import { startAutoSyncListeners } from '@/lib/supabase/autoSync';
 import { useAuth } from '@/store/useAuth';
 import { aurumStore, useAurum } from '@/store/useAurum';
@@ -62,6 +62,7 @@ export default function RootLayout() {
   useEffect(() => {
     if (hydrated) {
       configureNotifications();
+      startNotificationAutoSync();
       aurumStore.getState().processRecurring();
       startAutoSyncListeners();
       void useAuth.getState().init();

@@ -1,11 +1,11 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
-import { Keyboard, Pressable, View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
 import { Chip, ChipRow, Field, FieldLabel } from '@/components/ui/Controls';
+import { DatePickerField } from '@/components/ui/DatePickerField';
 import { GoldButton } from '@/components/ui/Parts';
 import { Sheet } from '@/components/ui/Sheet';
-import { addDaysISO, dayLabelTR, formatDateTR, todayISO } from '@/domain/dates';
+import { todayISO } from '@/domain/dates';
 import { summarizeDebt } from '@/domain/engine';
 import { ASSETS } from '@/domain/market';
 import { formatMoney, formatQuantity, parseAmountToMinor } from '@/domain/money';
@@ -202,32 +202,12 @@ export function DebtPaymentSheet() {
         </ChipRow>
       </View>
 
-      <View style={{ gap: SPACING.sm }}>
-        <FieldLabel>Tarih</FieldLabel>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            borderRadius: RADIUS.md,
-            borderWidth: 1,
-            borderColor: c.border,
-            backgroundColor: c.surface2,
-            paddingHorizontal: 6,
-            minHeight: 46,
-          }}
-        >
-          <Pressable onPress={() => setDate((d) => addDaysISO(d, -1))} style={{ padding: 10 }}>
-            <ChevronLeft size={17} color={c.text} />
-          </Pressable>
-          <AText weight="semibold" style={{ fontSize: 13.5 }}>
-            {dayLabelTR(date, today)} · {formatDateTR(date)}
-          </AText>
-          <Pressable onPress={() => setDate((d) => addDaysISO(d, 1))} style={{ padding: 10 }}>
-            <ChevronRight size={17} color={c.text} />
-          </Pressable>
-        </View>
-      </View>
+      <DatePickerField
+        label="Tarih"
+        value={date}
+        onChange={(next) => next && setDate(next)}
+        presetMode="past"
+      />
 
       <Field label="Not (opsiyonel)" value={note} onChangeText={setNote} placeholder="ör. Kuyumcukent'ten alındı" />
     </Sheet>

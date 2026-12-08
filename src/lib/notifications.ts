@@ -1,13 +1,24 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
-import type { CalendarEvent } from '@/domain/calendar';
-import { parseISO } from '@/domain/dates';
+import { buildCalendarMonth, type CalendarEvent } from '@/domain/calendar';
+import { addMonthsKey, monthKey, parseISO, todayISO } from '@/domain/dates';
+import { accountBalances } from '@/domain/engine';
+import {
+  buildScheduledNotificationPlan,
+  type PlannedNotification,
+} from '@/domain/reminders';
 import type { ISODate, ReminderPrefs } from '@/domain/types';
+import { DEFAULT_REMINDERS } from '@/store/createAurumStore';
+import { aurumStore } from '@/store/useAurum';
 
 const ANDROID_CHANNEL_ID = 'aurum-reminders';
-const CALENDAR_EVENT_TAG = 'aurum-calendar-reminder';
+const REMINDER_TAG = 'aurum-reminder';
+const LEGACY_CALENDAR_TAG = 'aurum-calendar-reminder';
 
 let configured = false;
+let autoSyncStarted = false;
+let syncTimer: ReturnType<typeof setTimeout> | null = null;
+let lastPlanKey = '';
 
 export function configureNotifications(): void {
   if (Platform.OS === 'web' || configured) return;
@@ -63,14 +74,18 @@ export async function requestNotificationPermission(): Promise<boolean> {
 
 export async function sendTestNotification(
   delaySeconds: number = 3,
+  preview?: { title: string; body: string },
 ): Promise<{ ok: boolean; message: string }> {
+  const title = preview?.title ?? 'Aurum Finans Hatırlatma';
+  const body =
+    preview?.body ??
+    'Test bildirimi başarılı! Hedef geri sayımların, kart ve borç vadelerin zamanında bildirilecek.';
+
   if (Platform.OS === 'web') {
     if (typeof Notification !== 'undefined') {
       if (Notification.permission === 'granted') {
         setTimeout(() => {
-          new Notification('Aurum Finans Bildirimi', {
-            body: 'Örnek hatırlatma: Kredi Kartı son ödeme ve maaş takvimin aktif.',
-          });
+          new Notification(title, { body });
         }, delaySeconds * 1000);
         return { ok: true, message: `Tarayıcı bildirimi ${delaySeconds} saniye içinde gelecek.` };
       }
@@ -81,9 +96,7 @@ export async function sendTestNotification(
         ]);
         if (perm === 'granted') {
           setTimeout(() => {
-            new Notification('Aurum Finans Bildirimi', {
-              body: 'Örnek hatırlatma: Kredi Kartı son ödeme ve maaş takvimin aktif.',
-            });
+            new Notification(title, { body });
           }, delaySeconds * 1000);
           return { ok: true, message: `Tarayıcı bildirimi ${delaySeconds} saniye içinde gelecek.` };
         }
@@ -99,8 +112,8 @@ export async function sendTestNotification(
 
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: 'Aurum Finans Hatırlatma',
-      body: 'Test bildirimi başarılı! Maaş, kira, kart ve borç vadelerin zamanında bildirilecek.',
+      title,
+      body,
       sound: true,
       data: { type: 'aurum-test' },
     },
@@ -118,22 +131,32 @@ export async function sendTestNotification(
   };
 }
 
-export async function syncCalendarNotifications(
-  events: readonly CalendarEvent[],
-  today: ISODate,
-  prefs: ReminderPrefs,
+export async function syncFinancialNotifications(
+  plan: readonly PlannedNotification[],
+  opts: { requestPermission?: boolean } = {},
 ): Promise<{ scheduled: number; granted: boolean }> {
   if (Platform.OS === 'web') {
     return { scheduled: 0, granted: false };
   }
 
-  const granted = await requestNotificationPermission();
+  const requestPermission = opts.requestPermission !== false;
+  let granted = false;
+
+  if (requestPermission) {
+    granted = await requestNotificationPermission();
+  } else {
+    configureNotifications();
+    const existingPerm = await Notifications.getPermissionsAsync();
+    granted = existingPerm.granted;
+    if (granted) await ensureAndroidChannel();
+  }
+
   if (!granted) return { scheduled: 0, granted: false };
 
   const existing = await Notifications.getAllScheduledNotificationsAsync();
   for (const item of existing) {
     const tag = (item.content.data as { type?: string } | undefined)?.type;
-    if (tag === CALENDAR_EVENT_TAG) {
+    if (tag === REMINDER_TAG || tag === LEGACY_CALENDAR_TAG) {
       await Notifications.cancelScheduledNotificationAsync(item.identifier);
     }
   }
@@ -141,25 +164,22 @@ export async function syncCalendarNotifications(
   const now = Date.now();
   let scheduled = 0;
 
-  for (const ev of events) {
-    if (ev.status === 'done') continue;
-    if (ev.kind === 'salary' && !prefs.salaryAlerts) continue;
-    if (ev.kind === 'card_due' && !prefs.cardAlerts) continue;
-    if ((ev.kind === 'debt_owe' || ev.kind === 'debt_owed') && !prefs.debtAlerts) continue;
-    if ((ev.kind === 'rent' || ev.kind === 'bill' || ev.kind === 'subscription' || ev.kind === 'installment') && !prefs.billAlerts) {
-      continue;
-    }
-
-    const { y, m, d } = parseISO(ev.date >= today ? ev.date : today);
-    const triggerDate = new Date(y, m - 1, d, 9, 0, 0);
+  for (const n of plan) {
+    const { y, m, d } = parseISO(n.triggerDateISO);
+    const triggerDate = new Date(y, m - 1, d, n.triggerHour, n.triggerMinute, 0);
     if (triggerDate.getTime() <= now + 60_000) continue;
 
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: ev.title,
-        body: `${ev.date} · ${ev.subtitle}`,
+        title: n.title,
+        body: n.body,
         sound: true,
-        data: { type: CALENDAR_EVENT_TAG, eventId: ev.id },
+        data: {
+          type: REMINDER_TAG,
+          notifId: n.id,
+          category: n.category,
+          route: n.route,
+        },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -168,8 +188,85 @@ export async function syncCalendarNotifications(
       },
     });
     scheduled += 1;
-    if (scheduled >= 32) break;
+    if (scheduled >= 48) break;
   }
 
   return { scheduled, granted: true };
+}
+
+/** Geriye dönük uyumluluk için takvim olaylarını da planlayıcıya yönlendirir. */
+export async function syncCalendarNotifications(
+  events: readonly CalendarEvent[],
+  today: ISODate,
+  prefs: ReminderPrefs,
+): Promise<{ scheduled: number; granted: boolean }> {
+  const s = aurumStore.getState();
+  const plan = buildScheduledNotificationPlan({
+    today,
+    prefs,
+    calendarEvents: events,
+    goals: s.goals,
+    hidden: s.profile.hideBalances,
+  });
+  return syncFinancialNotifications(plan, { requestPermission: true });
+}
+
+function buildPlanFromStore(): PlannedNotification[] {
+  const s = aurumStore.getState();
+  const today = todayISO();
+  const prefs = s.profile.reminders ?? DEFAULT_REMINDERS;
+  const balances = accountBalances(s.accounts, s.transactions, s.lots, s.debts);
+
+  const m1 = monthKey(today);
+  const m2 = addMonthsKey(m1, 1);
+  const data1 = buildCalendarMonth(m1, today, {
+    recurring: s.recurring,
+    accounts: s.accounts,
+    balances,
+    debts: s.debts,
+    prices: s.prices,
+    transactions: s.transactions,
+  });
+  const data2 = buildCalendarMonth(m2, today, {
+    recurring: s.recurring,
+    accounts: s.accounts,
+    balances,
+    debts: s.debts,
+    prices: s.prices,
+    transactions: s.transactions,
+  });
+
+  return buildScheduledNotificationPlan({
+    today,
+    prefs,
+    calendarEvents: [...data1.events, ...data2.events],
+    goals: s.goals,
+    hidden: s.profile.hideBalances,
+  });
+}
+
+/**
+ * İzin zaten verilmişse hedef, borç ve fatura değişikliklerinde yerel bildirimleri sessizce güncel tutar.
+ */
+export function startNotificationAutoSync(): void {
+  if (Platform.OS === 'web' || autoSyncStarted) return;
+  autoSyncStarted = true;
+
+  const refreshQuietly = () => {
+    const plan = buildPlanFromStore();
+    const key = JSON.stringify(plan.map((p) => [p.id, p.triggerDateISO, p.title, p.body]));
+    if (key === lastPlanKey) return;
+    lastPlanKey = key;
+    void syncFinancialNotifications(plan, { requestPermission: false });
+  };
+
+  refreshQuietly();
+
+  aurumStore.subscribe(() => {
+    if (syncTimer) clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      syncTimer = null;
+      refreshQuietly();
+    }, 2500);
+  });
 }

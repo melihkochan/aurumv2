@@ -28,6 +28,7 @@ export interface ReminderPrefs {
   billAlerts: boolean;
   debtAlerts: boolean;
   cardAlerts: boolean;
+  goalAlerts?: boolean;
 }
 
 export type CategoryKind = 'income' | 'expense';

@@ -163,6 +163,7 @@ export default function TakvimScreen() {
               { key: 'billAlerts', label: 'Kira, fatura, abonelik & taksit' },
               { key: 'cardAlerts', label: 'Kredi kartı son ödeme günü' },
               { key: 'debtAlerts', label: 'Borç ödeme & tahsilat vadeleri' },
+              { key: 'goalAlerts', label: 'Hedef süre & birikim hatırlatmaları' },
             ] as const
           ).map((row) => (
             <View
@@ -173,7 +174,7 @@ export default function TakvimScreen() {
                 {row.label}
               </AText>
               <Switch
-                value={prefs[row.key]}
+                value={prefs[row.key] !== false}
                 onValueChange={(val) => updatePrefs({ [row.key]: val })}
                 trackColor={{ false: c.surface3, true: c.gold }}
                 thumbColor="#FFFFFF"

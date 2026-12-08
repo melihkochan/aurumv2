@@ -1,26 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { Keyboard, Pressable, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
-import { Chip, ChipRow, Field, FieldLabel } from '@/components/ui/Controls';
+import { Field, FieldLabel } from '@/components/ui/Controls';
+import { DatePickerField } from '@/components/ui/DatePickerField';
 import { GoldButton } from '@/components/ui/Parts';
 import { Sheet } from '@/components/ui/Sheet';
 import { GOAL_ICONS, TintIcon } from '@/components/ui/TintIcon';
-import { addMonthsKey, daysInMonth, monthKey, todayISO, toISO } from '@/domain/dates';
 import { parseAmountToMinor } from '@/domain/money';
+import type { ISODate } from '@/domain/types';
 import { success } from '@/lib/haptics';
 import { aurumStore } from '@/store/useAurum';
 import { useUi } from '@/store/useUi';
 import { useColors } from '@/theme/colors';
 import { SPACING } from '@/theme/spacing';
-
-const MONTH_OPTIONS = [0, 3, 6, 12, 24] as const;
-
-function dateInMonths(n: number): string | undefined {
-  if (n === 0) return undefined;
-  const key = addMonthsKey(monthKey(todayISO()), n);
-  const [y, m] = key.split('-').map(Number);
-  return toISO(y ?? 1970, m ?? 1, Math.min(15, daysInMonth(y ?? 1970, m ?? 1)));
-}
 
 export function GoalSheet() {
   const c = useColors();
@@ -31,7 +23,7 @@ export function GoalSheet() {
   const [target, setTarget] = useState('');
   const [saved, setSaved] = useState('');
   const [icon, setIcon] = useState('Plane');
-  const [months, setMonths] = useState<(typeof MONTH_OPTIONS)[number]>(0);
+  const [targetOn, setTargetOn] = useState<ISODate | undefined>(undefined);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -40,7 +32,7 @@ export function GoalSheet() {
     setTarget('');
     setSaved('');
     setIcon('Plane');
-    setMonths(0);
+    setTargetOn(undefined);
     setError('');
   }, [visible]);
 
@@ -53,7 +45,7 @@ export function GoalSheet() {
       icon,
       targetMinor,
       savedMinor: parseAmountToMinor(saved),
-      targetOn: dateInMonths(months),
+      targetOn,
     });
     Keyboard.dismiss();
     success();
@@ -97,19 +89,14 @@ export function GoalSheet() {
           />
         </View>
       </View>
-      <View style={{ gap: SPACING.sm }}>
-        <FieldLabel>Hedef süresi</FieldLabel>
-        <ChipRow>
-          {MONTH_OPTIONS.map((m) => (
-            <Chip
-              key={m}
-              label={m === 0 ? 'Süresiz' : m === 12 ? '1 yıl' : m === 24 ? '2 yıl' : `${m} ay`}
-              active={months === m}
-              onPress={() => setMonths(m)}
-            />
-          ))}
-        </ChipRow>
-      </View>
+      <DatePickerField
+        label="Hedef tarihi (opsiyonel)"
+        value={targetOn}
+        onChange={setTargetOn}
+        allowClear
+        emptyLabel="Süresiz"
+        presetMode="future"
+      />
       <View style={{ gap: SPACING.sm }}>
         <FieldLabel>Simge</FieldLabel>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>

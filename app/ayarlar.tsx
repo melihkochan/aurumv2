@@ -5,8 +5,8 @@ import {
   Cloud,
   FileDown,
   FolderLock,
-  Info,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Pressable, Switch, View } from 'react-native';
@@ -20,6 +20,7 @@ import { useAuth } from '@/store/useAuth';
 import { aurumStore, useAurum } from '@/store/useAurum';
 import { useUi } from '@/store/useUi';
 import { useColors } from '@/theme/colors';
+import { RADIUS } from '@/theme/radius';
 import { SPACING } from '@/theme/spacing';
 
 export default function AyarlarScreen() {
@@ -234,15 +235,49 @@ export default function AyarlarScreen() {
       {/* 7. Aurum Hakkında */}
       <View style={{ gap: SPACING.sm }}>
         <SectionTitle title="Aurum Hakkında" />
-        <Panel gap={6}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Info size={16} color={c.gold} />
-            <AText weight="bold" style={{ fontSize: 14 }}>
-              Aurum 2.0
-            </AText>
+        <Panel gap={SPACING.sm}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: RADIUS.sm,
+                  backgroundColor: c.goldSoft,
+                  borderWidth: 1,
+                  borderColor: c.goldBorder,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Sparkles size={16} color={c.gold} strokeWidth={2} />
+              </View>
+              <View style={{ gap: 1 }}>
+                <AText weight="bold" style={{ fontSize: 15, letterSpacing: 1.2, color: c.text }}>
+                  AURUM
+                </AText>
+                <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                  Kişisel Finans Merkezi
+                </AText>
+              </View>
+            </View>
+            <View
+              style={{
+                paddingHorizontal: 9,
+                paddingVertical: 3,
+                borderRadius: RADIUS.pill,
+                backgroundColor: c.goldSoft,
+                borderWidth: 1,
+                borderColor: c.goldBorder,
+              }}
+            >
+              <AText weight="bold" tabular style={{ fontSize: 11, color: c.gold }}>
+                v2.0
+              </AText>
+            </View>
           </View>
           <AText weight="medium" muted style={{ fontSize: 12, lineHeight: 18 }}>
-            Kişisel servet, nakit akışı, borç/alacak, altın portföyü ve belge kasası platformu. Yerel öncelikli mimari ile internet yokken bile çalışır.
+            Servet, nakit akışı, borç/alacak, altın portföyü ve belge kasası platformu. Yerel öncelikli mimari ve otomatik bulut eşitleme ile her cihazda hazır.
           </AText>
         </Panel>
       </View>

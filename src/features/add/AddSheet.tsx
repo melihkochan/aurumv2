@@ -1,12 +1,13 @@
-import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react-native';
+import { Plus, Trash2 } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Keyboard, Platform, Pressable, Switch, TextInput, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
 import { Chip, ChipRow, Field, FieldLabel, Segmented } from '@/components/ui/Controls';
+import { DatePickerField } from '@/components/ui/DatePickerField';
 import { GoldButton } from '@/components/ui/Parts';
 import { Sheet } from '@/components/ui/Sheet';
 import { iconFor } from '@/components/ui/TintIcon';
-import { addDaysISO, dayLabelTR, formatDateTR, todayISO } from '@/domain/dates';
+import { todayISO } from '@/domain/dates';
 import { computeHoldings, computeNetFromDeductions } from '@/domain/engine';
 import { ASSET_ORDER, ASSETS } from '@/domain/market';
 import { formatMoney, formatQuantity, parseAmountToMinor } from '@/domain/money';
@@ -535,39 +536,17 @@ export function AddSheet() {
         </View>
       )}
 
-      <View style={{ gap: SPACING.sm }}>
-        <FieldLabel>Tarih</FieldLabel>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            borderRadius: RADIUS.md,
-            borderWidth: 1,
-            borderColor: c.border,
-            backgroundColor: c.surface2,
-            paddingHorizontal: 6,
-            minHeight: 46,
-          }}
-        >
-          <Pressable onPress={() => setDate((d) => addDaysISO(d, -1))} accessibilityLabel="Önceki gün" style={{ padding: 10 }}>
-            <ChevronLeft size={17} color={c.text} />
-          </Pressable>
-          <Pressable onPress={() => setDate(todayISO())} style={{ alignItems: 'center' }}>
-            <AText weight="semibold" style={{ fontSize: 13.5 }}>
-              {dayLabelTR(date, today)} · {formatDateTR(date)}
-            </AText>
-          </Pressable>
-          <Pressable onPress={() => setDate((d) => addDaysISO(d, 1))} accessibilityLabel="Sonraki gün" style={{ padding: 10 }}>
-            <ChevronRight size={17} color={c.text} />
-          </Pressable>
-        </View>
-        {isFuture && mode !== 'asset' && !repeat ? (
-          <AText weight="medium" muted style={{ fontSize: 12 }}>
-            Gelecek tarihli — planlı olarak kaydedilir, tarihi gelince hesaba işler.
-          </AText>
-        ) : null}
-      </View>
+      <DatePickerField
+        label="Tarih"
+        value={date}
+        onChange={(next) => next && setDate(next)}
+        presetMode="past"
+        hint={
+          isFuture && mode !== 'asset' && !repeat
+            ? 'Gelecek tarihli — planlı olarak kaydedilir, tarihi gelince hesaba işler.'
+            : undefined
+        }
+      />
 
       <Field
         label={mode === 'asset' ? 'Not (opsiyonel)' : repeat ? 'Ad (ör. Maaş, Kira, Telefon taksiti)' : 'Not (opsiyonel)'}

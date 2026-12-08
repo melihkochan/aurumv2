@@ -31,6 +31,7 @@ export const DEFAULT_REMINDERS: ReminderPrefs = {
   billAlerts: true,
   debtAlerts: true,
   cardAlerts: true,
+  goalAlerts: true,
 };
 
 export interface Profile {

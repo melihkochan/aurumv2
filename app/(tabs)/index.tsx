@@ -99,7 +99,7 @@ export default function OzetScreen() {
 
   const header = (
     <DashboardHeader
-      title={name ? `${greeting()}, ${name}` : `Aurum · ${greeting()}`}
+      title={name ? `${greeting()}, ${name}` : greeting()}
       subtitle={formatDateTR(d.today)}
       right={
         <View style={{ flexDirection: 'row', gap: SPACING.sm }}>

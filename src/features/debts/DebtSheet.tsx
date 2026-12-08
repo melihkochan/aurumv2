@@ -2,12 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Keyboard, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
 import { Chip, ChipRow, Field, FieldLabel, Segmented } from '@/components/ui/Controls';
+import { DatePickerField } from '@/components/ui/DatePickerField';
 import { GoldButton } from '@/components/ui/Parts';
 import { Sheet } from '@/components/ui/Sheet';
-import { addMonthsKey, daysInMonth, monthKey, todayISO, toISO } from '@/domain/dates';
 import { ASSET_ORDER, ASSETS } from '@/domain/market';
 import { formatMoney, parseAmountToMinor } from '@/domain/money';
-import type { DebtDirection, DebtUnit } from '@/domain/types';
+import type { DebtDirection, DebtUnit, ISODate } from '@/domain/types';
 import { success, tap } from '@/lib/haptics';
 import { aurumStore, useAurum } from '@/store/useAurum';
 import { useUi } from '@/store/useUi';
@@ -25,17 +25,6 @@ const UNITS: ReadonlyArray<{ key: DebtUnit; label: string }> = [
   { key: 'eur', label: 'EUR' },
 ];
 
-const DUE_MONTH_OPTIONS = [0, 1, 3, 6, 12] as const;
-
-function dueDateInMonths(months: number): string | undefined {
-  if (months === 0) return undefined;
-  const today = todayISO();
-  const key = addMonthsKey(monthKey(today), months);
-  const [y, m] = key.split('-').map(Number);
-  const day = Number(today.slice(8, 10)) || 15;
-  return toISO(y ?? 1970, m ?? 1, Math.min(day, daysInMonth(y ?? 1970, m ?? 1)));
-}
-
 export function DebtSheet() {
   const c = useColors();
   const visible = useUi((s) => s.sheet) === 'debt';
@@ -47,7 +36,7 @@ export function DebtSheet() {
   const [personName, setPersonName] = useState('');
   const [unit, setUnit] = useState<DebtUnit>('quarterGold');
   const [amountInput, setAmountInput] = useState('');
-  const [dueMonths, setDueMonths] = useState<(typeof DUE_MONTH_OPTIONS)[number]>(0);
+  const [dueOn, setDueOn] = useState<ISODate | undefined>(undefined);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
 
@@ -57,7 +46,7 @@ export function DebtSheet() {
     setPersonName('');
     setUnit('quarterGold');
     setAmountInput('');
-    setDueMonths(0);
+    setDueOn(undefined);
     setNote('');
     setError('');
   }, [visible]);
@@ -82,7 +71,7 @@ export function DebtSheet() {
       personName: personName.trim(),
       unit,
       totalAmount,
-      dueOn: dueDateInMonths(dueMonths),
+      dueOn,
       note: note.trim() || undefined,
     });
     Keyboard.dismiss();
@@ -169,22 +158,14 @@ export function DebtSheet() {
         </View>
       ) : null}
 
-      <View style={{ gap: SPACING.sm }}>
-        <FieldLabel>Vade tarihi (opsiyonel)</FieldLabel>
-        <ChipRow>
-          {DUE_MONTH_OPTIONS.map((m) => (
-            <Chip
-              key={m}
-              label={m === 0 ? 'Vadesiz' : m === 12 ? '1 yıl' : `${m} ay`}
-              active={dueMonths === m}
-              onPress={() => {
-                tap();
-                setDueMonths(m);
-              }}
-            />
-          ))}
-        </ChipRow>
-      </View>
+      <DatePickerField
+        label="Vade tarihi (opsiyonel)"
+        value={dueOn}
+        onChange={setDueOn}
+        allowClear
+        emptyLabel="Vadesiz"
+        presetMode="future"
+      />
 
       <Field label="Not (opsiyonel)" value={note} onChangeText={setNote} placeholder="ör. Düğün desteği" />
     </Sheet>
