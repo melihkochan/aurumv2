@@ -8,14 +8,17 @@ import {
   FileDown,
   FolderLock,
   Laptop,
+  Lock,
   LogOut,
   Moon,
   Pencil,
   QrCode,
   RefreshCw,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Sun,
+  Trash2,
   User,
   Users,
   X,
@@ -26,8 +29,10 @@ import { Divider } from '@/components/TxRow';
 import { AText } from '@/components/ui/AText';
 import { DetailPageHeader } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
+import { PinLockGate } from '@/components/ui/PinLockGate';
 import { Screen, SectionTitle } from '@/components/ui/Screen';
 import { tap } from '@/lib/haptics';
+import { getLocalVaultPinHash, saveLocalVaultPinHash } from '@/lib/vaultLock';
 import {
   type ActiveDevice,
   fetchActiveDevices,
@@ -56,6 +61,14 @@ export default function AyarlarScreen() {
   const [draftName, setDraftName] = useState(profile.name);
   const [devices, setDevices] = useState<ActiveDevice[]>([]);
   const [currentDeviceKey, setCurrentDeviceKey] = useState('');
+  const [hasVaultPin, setHasVaultPin] = useState(Boolean(profile.vaultPinHash));
+  const [pinSetupOpen, setPinSetupOpen] = useState(false);
+
+  useEffect(() => {
+    void getLocalVaultPinHash().then((saved) => {
+      setHasVaultPin(Boolean(profile.vaultPinHash || saved));
+    });
+  }, [profile.vaultPinHash]);
 
   const loadDevices = useCallback(async () => {
     if (!auth.user) {
@@ -471,10 +484,136 @@ export default function AyarlarScreen() {
             </View>
             <ChevronRight size={15} color={c.muted} />
           </Pressable>
+        </Panel>
+      </View>
+
+      {/* Güvenlik & Kasa Kilidi */}
+      <View style={{ gap: SPACING.sm }}>
+        <SectionTitle title="Güvenlik & Kasa Kilidi" />
+        <Panel padding={0}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              paddingHorizontal: SPACING.base,
+              paddingVertical: 12,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11, flex: 1 }}>
+              <Lock size={17} color={c.gold} strokeWidth={2} />
+              <View style={{ flex: 1, gap: 1 }}>
+                <AText weight="semibold" style={{ fontSize: 14.5 }}>
+                  Kasa Sekmesine Şifre Koy
+                </AText>
+                <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                  {profile.kasaLockEnabled ? 'Aktif · Kasa sekmesi PIN / Face ID ister' : 'Kasa sekmesini 6 haneli PIN ile kilitle'}
+                </AText>
+              </View>
+            </View>
+            <Switch
+              value={Boolean(profile.kasaLockEnabled)}
+              onValueChange={(next) => {
+                tap();
+                if (next && !hasVaultPin) {
+                  setPinSetupOpen(true);
+                  return;
+                }
+                aurumStore.getState().setProfile({ kasaLockEnabled: next });
+                showToast(next ? 'Kasa sekmesi şifreyle kilitlendi.' : 'Kasa sekmesi kilidi kapatıldı.');
+              }}
+              trackColor={{ false: c.surface3, true: c.gold }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
 
           <View style={{ paddingHorizontal: SPACING.base }}>
             <Divider inset={0} />
           </View>
+
+          <Pressable
+            onPress={() => {
+              tap();
+              setPinSetupOpen((v) => !v);
+            }}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 11,
+              paddingHorizontal: SPACING.base,
+              paddingVertical: 13.5,
+              opacity: pressed ? 0.76 : 1,
+            })}
+          >
+            <ShieldCheck size={17} color={c.gold} strokeWidth={2} />
+            <View style={{ flex: 1, gap: 1 }}>
+              <AText weight="semibold" style={{ fontSize: 14.5 }}>
+                {hasVaultPin ? '6 Haneli PIN Kodunu Değiştir' : '6 Haneli Kasa PIN Belirle'}
+              </AText>
+              <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                Belgeler ve Kasa sekmesi için ortak PIN
+              </AText>
+            </View>
+            <ChevronRight size={15} color={c.muted} />
+          </Pressable>
+
+          {hasVaultPin ? (
+            <>
+              <View style={{ paddingHorizontal: SPACING.base }}>
+                <Divider inset={0} />
+              </View>
+              <Pressable
+                onPress={() => {
+                  tap();
+                  void saveLocalVaultPinHash(null).then(() => {
+                    aurumStore.getState().setVaultPinHash(undefined);
+                    aurumStore.getState().setProfile({ kasaLockEnabled: false });
+                    setHasVaultPin(false);
+                    setPinSetupOpen(false);
+                    showToast('Kasa şifresi kaldırıldı.');
+                  });
+                }}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 11,
+                  paddingHorizontal: SPACING.base,
+                  paddingVertical: 13.5,
+                  opacity: pressed ? 0.76 : 1,
+                })}
+              >
+                <Trash2 size={17} color={c.neg} strokeWidth={2} />
+                <View style={{ flex: 1, gap: 1 }}>
+                  <AText weight="semibold" style={{ fontSize: 14.5, color: c.neg }}>
+                    Kasa Şifresini Kaldır
+                  </AText>
+                  <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                    Kayıtlı 6 haneli PIN ve Kasa sekmesi kilidini sıfırla
+                  </AText>
+                </View>
+              </Pressable>
+            </>
+          ) : null}
+        </Panel>
+
+        {pinSetupOpen ? (
+          <PinLockGate
+            mode="setup"
+            onUnlocked={() => {
+              setHasVaultPin(true);
+              setPinSetupOpen(false);
+              aurumStore.getState().setProfile({ kasaLockEnabled: true });
+              showToast('6 haneli PIN kaydedildi ve Kasa kilidi açıldı.');
+            }}
+            onCancel={() => setPinSetupOpen(false)}
+          />
+        ) : null}
+      </View>
+
+      <View style={{ gap: SPACING.sm }}>
+        <SectionTitle title="Araçlar" />
+        <Panel padding={0}>
 
           {/* Belge Kasası */}
           <Pressable

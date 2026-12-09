@@ -6,8 +6,10 @@ import {
   BarChart3,
   Bell,
   CalendarDays,
+  Check,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Coins,
   Eye,
   EyeOff,
@@ -38,6 +40,7 @@ import { ASSETS, ASSET_ORDER } from '@/domain/market';
 import { formatMoney, formatQuantity } from '@/domain/money';
 import type { AssetLot, DebtPayment, DebtRecord, Transaction } from '@/domain/types';
 import { useMarketSync } from '@/lib/marketClient';
+import { tap } from '@/lib/haptics';
 import { aurumStore, useAurum } from '@/store/useAurum';
 import { useDerived } from '@/store/useDerived';
 import { useUi } from '@/store/useUi';
@@ -129,16 +132,14 @@ export default function OzetScreen() {
   const topShares = d.expenseShares.slice(0, 3);
   const hasAlert = d.upcoming.length > 0 || (d.cf.incomeMinor > 0 && d.cf.expenseMinor > d.cf.incomeMinor * 0.8);
   const activeAccounts = useMemo(() => accounts.filter((a) => !a.archived), [accounts]);
-  const [walletAccIndex, setWalletAccIndex] = useState(0); // 0 = Toplam Net Varlık
-  const selectedWalletAccount = walletAccIndex > 0 ? activeAccounts[walletAccIndex - 1] : undefined;
+  const [selectedWalletId, setSelectedWalletId] = useState<'all' | string>('all');
+  const [walletMenuOpen, setWalletMenuOpen] = useState(false);
+  const selectedWalletAccount =
+    selectedWalletId === 'all' ? undefined : activeAccounts.find((a) => a.id === selectedWalletId);
   const walletBalanceMinor = selectedWalletAccount
     ? (d.balances[selectedWalletAccount.id] ?? 0)
     : d.nw.totalMinor;
   const walletCurrency = selectedWalletAccount ? selectedWalletAccount.currency : 'TRY';
-  const cycleWalletAccount = () => {
-    const totalChoices = activeAccounts.length + 1;
-    setWalletAccIndex((idx) => (idx + 1) % totalChoices);
-  };
 
   const header = (
     <DashboardHeader
@@ -146,12 +147,22 @@ export default function OzetScreen() {
       subtitle={formatDateTR(d.today)}
       right={
         <View style={{ flexDirection: 'row', gap: SPACING.sm }}>
-          <IconButton
-            accessibilityLabel={hidden ? 'Bakiyeleri göster' : 'Bakiyeleri gizle'}
-            onPress={() => aurumStore.getState().setProfile({ hideBalances: !hidden })}
-          >
-            {hidden ? <EyeOff size={17} color={c.text} strokeWidth={1.8} /> : <Eye size={17} color={c.text} strokeWidth={1.8} />}
-          </IconButton>
+            <Pressable
+              onPress={() => aurumStore.getState().setProfile({ hideBalances: !hidden })}
+              accessibilityLabel={hidden ? 'Bakiyeleri göster' : 'Bakiyeleri gizle'}
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: RADIUS.pill,
+                backgroundColor: c.surface2,
+                borderWidth: 1,
+                borderColor: c.border,
+              }}
+            >
+              <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                {hidden ? 'Gizli' : 'Görünür'}
+              </AText>
+            </Pressable>
           <IconButton
             accessibilityLabel="Bildirimler"
             badgeDot={hasAlert}
@@ -178,10 +189,13 @@ export default function OzetScreen() {
             borderColor: selectedWalletAccount?.cardColor ? `${selectedWalletAccount.cardColor}55` : c.goldBorder,
           }}
         >
-          {/* Top Row: Account Selector Pill + Eye + Plus */}
+          {/* Top Row: Account Selector Dropdown Trigger + Eye + Plus */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Pressable
-              onPress={cycleWalletAccount}
+              onPress={() => {
+                tap();
+                setWalletMenuOpen((o) => !o);
+              }}
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
@@ -191,7 +205,8 @@ export default function OzetScreen() {
                 borderRadius: RADIUS.pill,
                 backgroundColor: c.surface2,
                 borderWidth: 1,
-                borderColor: c.border,
+                borderColor: walletMenuOpen ? c.goldBorder : c.border,
+                maxWidth: '72%',
               }}
             >
               <View
@@ -202,25 +217,30 @@ export default function OzetScreen() {
                   backgroundColor: selectedWalletAccount?.cardColor ?? c.gold,
                 }}
               />
-              <AText weight="semibold" style={{ fontSize: 13 }}>
+              <AText weight="semibold" style={{ fontSize: 13 }} numberOfLines={1}>
                 {selectedWalletAccount ? selectedWalletAccount.name : 'Ana Cüzdan (Net)'}
               </AText>
-              <ChevronDown size={14} color={c.muted} />
+              {walletMenuOpen ? <ChevronUp size={14} color={c.gold} /> : <ChevronDown size={14} color={c.muted} />}
             </Pressable>
 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Pressable
-                onPress={() => aurumStore.getState().setProfile({ hideBalances: !hidden })}
+                onPress={() => {
+                  tap();
+                  aurumStore.getState().setProfile({ hideBalances: !hidden });
+                }}
                 style={{
                   width: 34,
                   height: 34,
                   borderRadius: 17,
-                  backgroundColor: c.surface2,
+                  backgroundColor: hidden ? c.goldSoft : c.surface2,
+                  borderWidth: 1,
+                  borderColor: hidden ? c.goldBorder : c.border,
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
-                {hidden ? <EyeOff size={15} color={c.muted} /> : <Eye size={15} color={c.muted} />}
+                {hidden ? <EyeOff size={15} color={c.gold} /> : <Eye size={15} color={c.muted} />}
               </Pressable>
               <Pressable
                 onPress={() => openAdd('expense')}
@@ -239,6 +259,101 @@ export default function OzetScreen() {
               </Pressable>
             </View>
           </View>
+
+          {/* Animated Wallet Account Dropdown List */}
+          {walletMenuOpen ? (
+            <View
+              style={{
+                borderRadius: RADIUS.md,
+                backgroundColor: c.surface2,
+                borderWidth: 1,
+                borderColor: c.border,
+                overflow: 'hidden',
+              }}
+            >
+              <Pressable
+                onPress={() => {
+                  tap();
+                  setSelectedWalletId('all');
+                  setWalletMenuOpen(false);
+                }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  backgroundColor: selectedWalletId === 'all' ? c.goldSoft : 'transparent',
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                  <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: c.gold }} />
+                  <View style={{ flex: 1 }}>
+                    <AText weight="semibold" style={{ fontSize: 13 }}>
+                      Ana Cüzdan (Net)
+                    </AText>
+                    <AText muted style={{ fontSize: 10.5 }}>
+                      Nakit + Altın/FX ± Borçlar
+                    </AText>
+                  </View>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Money minor={d.nw.totalMinor} size={13} weight="bold" decimals={false} animated={false} />
+                  {selectedWalletId === 'all' ? <Check size={14} color={c.gold} /> : null}
+                </View>
+              </Pressable>
+
+              {activeAccounts.map((acc) => {
+                const isSel = selectedWalletId === acc.id;
+                const bal = d.balances[acc.id] ?? 0;
+                const dotColor = acc.cardColor ?? c.gold;
+                return (
+                  <Pressable
+                    key={acc.id}
+                    onPress={() => {
+                      tap();
+                      setSelectedWalletId(acc.id);
+                      setWalletMenuOpen(false);
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      borderTopWidth: 1,
+                      borderTopColor: c.border,
+                      backgroundColor: isSel ? c.goldSoft : 'transparent',
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: dotColor }} />
+                      <View style={{ flex: 1 }}>
+                        <AText weight="semibold" style={{ fontSize: 13 }} numberOfLines={1}>
+                          {acc.bankName || acc.name}
+                        </AText>
+                        <AText muted style={{ fontSize: 10.5 }} numberOfLines={1}>
+                          {acc.kind === 'bank' ? 'Banka' : acc.kind === 'card' ? 'Kredi Kartı' : 'Nakit'} · {acc.currency}
+                        </AText>
+                      </View>
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Money
+                        minor={bal}
+                        currency={acc.currency}
+                        size={13}
+                        weight="bold"
+                        tone={bal < 0 ? 'neg' : 'default'}
+                        decimals={false}
+                        animated={false}
+                      />
+                      {isSel ? <Check size={14} color={c.gold} /> : null}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
 
           {/* Center Balance + Trend Pill */}
           <View style={{ alignItems: 'center', gap: 6, paddingVertical: 4 }}>

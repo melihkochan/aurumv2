@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { CalendarClock, ChevronDown, ChevronRight, ChevronUp, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react-native';
+import { CalendarClock, ChevronDown, ChevronRight, ChevronUp, Lock, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { AccountCard } from '@/components/AccountCard';
@@ -11,6 +11,7 @@ import { LiveDot } from '@/components/ui/LiveDot';
 import { Money } from '@/components/ui/Money';
 import { HeaderActionPill, MainSectionHeader } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
+import { PinLockGate } from '@/components/ui/PinLockGate';
 import { EmptyCard, GoldButton, ProgressBar, SecondaryButton } from '@/components/ui/Parts';
 import { Screen, SectionTitle } from '@/components/ui/Screen';
 import { TintIcon } from '@/components/ui/TintIcon';
@@ -65,6 +66,8 @@ export default function KasaScreen() {
   const refreshMarket = useMarketSync((s) => s.refresh);
   const hidden = useAurum((s) => s.profile.hideBalances);
   const profileName = useAurum((s) => s.profile.name);
+  const kasaLockEnabled = useAurum((s) => Boolean(s.profile.kasaLockEnabled));
+  const [kasaUnlocked, setKasaUnlocked] = useState(false);
   const openAdd = useUi((s) => s.openAdd);
   const openEditLot = useUi((s) => s.openEditLot);
   const openAccount = useUi((s) => s.openAccount);
@@ -191,13 +194,53 @@ export default function KasaScreen() {
       />
     );
 
+  if (kasaLockEnabled && !kasaUnlocked) {
+    return (
+      <Screen
+        header={<MainSectionHeader title="Varlıklarım" subtitle="Kasa kilidi aktif · PIN veya Face ID ile aç" />}
+      >
+        <PinLockGate
+          mode="unlock"
+          title="Kasa Kilitli"
+          subtitle="Hesaplarını, kartlarını, portföyünü ve borçlarını görmek için 6 haneli PIN kodunu gir veya Face ID kullan."
+          onUnlocked={() => setKasaUnlocked(true)}
+        />
+      </Screen>
+    );
+  }
+
   return (
     <Screen
       header={
         <MainSectionHeader
           title="Varlıklarım"
           subtitle={headerSubtitle}
-          right={headerAction}
+          right={
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {kasaLockEnabled ? (
+                <Pressable
+                  onPress={() => {
+                    tap();
+                    setKasaUnlocked(false);
+                  }}
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 17,
+                    backgroundColor: c.surface2,
+                    borderWidth: 1,
+                    borderColor: c.border,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                  accessibilityLabel="Kasayı kilitle"
+                >
+                  <Lock size={14} color={c.gold} />
+                </Pressable>
+              ) : null}
+              {headerAction}
+            </View>
+          }
         />
       }
     >

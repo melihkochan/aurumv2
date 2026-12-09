@@ -253,46 +253,85 @@ export default function IslemlerScreen() {
                   borderTopColor: c.border,
                 }}
               >
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm }}>
+                <View style={{ flexDirection: 'row', gap: SPACING.xs }}>
                   {outflow.assetBuyMinor > 0 ? (
                     <View
                       style={{
+                        flex: 1,
+                        minWidth: 0,
                         paddingHorizontal: 10,
-                        paddingVertical: 5,
+                        paddingVertical: 8,
                         borderRadius: RADIUS.sm,
                         backgroundColor: c.surface2,
+                        gap: 2,
                       }}
                     >
-                      <AText weight="semibold" style={{ fontSize: 11.5, color: c.gold }}>
-                        Altın / Döviz alım: {formatMoney(outflow.assetBuyMinor, { decimals: false, hidden })}
+                      <AText weight="medium" muted style={{ fontSize: 10.5 }} numberOfLines={1}>
+                        Altın / Döviz alım
+                      </AText>
+                      <AText
+                        weight="bold"
+                        tabular
+                        style={{ fontSize: 13, color: c.gold }}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.75}
+                      >
+                        {formatMoney(outflow.assetBuyMinor, { decimals: false, hidden })}
                       </AText>
                     </View>
                   ) : null}
                   {outflow.debtPaidTotalMinor > 0 ? (
                     <View
                       style={{
+                        flex: 1,
+                        minWidth: 0,
                         paddingHorizontal: 10,
-                        paddingVertical: 5,
+                        paddingVertical: 8,
                         borderRadius: RADIUS.sm,
                         backgroundColor: c.surface2,
+                        gap: 2,
                       }}
                     >
-                      <AText weight="semibold" style={{ fontSize: 11.5, color: c.warning }}>
-                        Borç ödemesi: {formatMoney(outflow.debtPaidTotalMinor, { decimals: false, hidden })}
+                      <AText weight="medium" muted style={{ fontSize: 10.5 }} numberOfLines={1}>
+                        Borç ödemesi
+                      </AText>
+                      <AText
+                        weight="bold"
+                        tabular
+                        style={{ fontSize: 13, color: c.warning }}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.75}
+                      >
+                        {formatMoney(outflow.debtPaidTotalMinor, { decimals: false, hidden })}
                       </AText>
                     </View>
                   ) : null}
                   {outflow.debtCollectedMinor > 0 ? (
                     <View
                       style={{
+                        flex: 1,
+                        minWidth: 0,
                         paddingHorizontal: 10,
-                        paddingVertical: 5,
+                        paddingVertical: 8,
                         borderRadius: RADIUS.sm,
                         backgroundColor: c.surface2,
+                        gap: 2,
                       }}
                     >
-                      <AText weight="semibold" style={{ fontSize: 11.5, color: c.pos }}>
-                        Tahsilat: +{formatMoney(outflow.debtCollectedMinor, { decimals: false, hidden })}
+                      <AText weight="medium" muted style={{ fontSize: 10.5 }} numberOfLines={1}>
+                        Tahsilat
+                      </AText>
+                      <AText
+                        weight="bold"
+                        tabular
+                        style={{ fontSize: 13, color: c.pos }}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.75}
+                      >
+                        +{formatMoney(outflow.debtCollectedMinor, { decimals: false, hidden })}
                       </AText>
                     </View>
                   ) : null}

@@ -40,6 +40,7 @@ export interface Profile {
   hideBalances: boolean;
   theme: ThemePref;
   vaultPinHash?: string;
+  kasaLockEnabled?: boolean;
   reminders?: ReminderPrefs;
   customSubcategories?: Record<string, string[]>;
 }
