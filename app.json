@@ -2,7 +2,7 @@
   "expo": {
     "name": "Aurum",
     "slug": "aurum",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "aurum",
@@ -15,7 +15,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.melihkochan.aurum",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSFaceIDUsageDescription": "Aurum, bakiyelerini ve belgelerini korumak için Face ID kullanır.",
