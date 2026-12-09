@@ -31,6 +31,7 @@ import { DetailPageHeader } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
 import { PinLockGate } from '@/components/ui/PinLockGate';
 import { Screen, SectionTitle } from '@/components/ui/Screen';
+import { Sheet } from '@/components/ui/Sheet';
 import { tap } from '@/lib/haptics';
 import { getLocalVaultPinHash, saveLocalVaultPinHash } from '@/lib/vaultLock';
 import {
@@ -596,20 +597,25 @@ export default function AyarlarScreen() {
             </>
           ) : null}
         </Panel>
-
-        {pinSetupOpen ? (
-          <PinLockGate
-            mode="setup"
-            onUnlocked={() => {
-              setHasVaultPin(true);
-              setPinSetupOpen(false);
-              aurumStore.getState().setProfile({ kasaLockEnabled: true });
-              showToast('6 haneli PIN kaydedildi ve Kasa kilidi açıldı.');
-            }}
-            onCancel={() => setPinSetupOpen(false)}
-          />
-        ) : null}
       </View>
+
+      <Sheet
+        visible={pinSetupOpen}
+        title={hasVaultPin ? '6 Haneli PIN Kodunu Değiştir' : '6 Haneli Kasa PIN Belirle'}
+        onClose={() => setPinSetupOpen(false)}
+      >
+        <PinLockGate
+          mode="setup"
+          embedded
+          onUnlocked={() => {
+            setHasVaultPin(true);
+            setPinSetupOpen(false);
+            aurumStore.getState().setProfile({ kasaLockEnabled: true });
+            showToast('6 haneli PIN kaydedildi ve Kasa kilidi açıldı.');
+          }}
+          onCancel={() => setPinSetupOpen(false)}
+        />
+      </Sheet>
 
       <View style={{ gap: SPACING.sm }}>
         <SectionTitle title="Araçlar" />

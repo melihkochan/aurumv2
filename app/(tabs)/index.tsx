@@ -147,22 +147,6 @@ export default function OzetScreen() {
       subtitle={formatDateTR(d.today)}
       right={
         <View style={{ flexDirection: 'row', gap: SPACING.sm }}>
-            <Pressable
-              onPress={() => aurumStore.getState().setProfile({ hideBalances: !hidden })}
-              accessibilityLabel={hidden ? 'Bakiyeleri göster' : 'Bakiyeleri gizle'}
-              style={{
-                paddingHorizontal: 10,
-                paddingVertical: 6,
-                borderRadius: RADIUS.pill,
-                backgroundColor: c.surface2,
-                borderWidth: 1,
-                borderColor: c.border,
-              }}
-            >
-              <AText weight="medium" muted style={{ fontSize: 11.5 }}>
-                {hidden ? 'Gizli' : 'Görünür'}
-              </AText>
-            </Pressable>
           <IconButton
             accessibilityLabel="Bildirimler"
             badgeDot={hasAlert}
