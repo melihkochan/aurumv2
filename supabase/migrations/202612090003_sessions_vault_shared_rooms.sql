@@ -288,10 +288,18 @@ BEGIN
     'shared_room_entries'
   ]
   LOOP
-    BEGIN
-      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t);
-    EXCEPTION WHEN duplicate_object THEN
-      NULL;
-    END;
+    IF NOT EXISTS (
+      SELECT 1
+      FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime'
+        AND schemaname = 'public'
+        AND tablename = t
+    ) THEN
+      BEGIN
+        EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t);
+      EXCEPTION WHEN duplicate_object THEN
+        NULL;
+      END;
+    END IF;
   END LOOP;
 END $$;
