@@ -91,6 +91,7 @@ export default function RootLayout() {
               <Stack.Screen name="bildirimler" />
               <Stack.Screen name="ayarlar" />
               <Stack.Screen name="giris" />
+              <Stack.Screen name="qr-giris" />
             </Stack>
             <AddSheet />
             <GoalSheet />

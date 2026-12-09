@@ -26,6 +26,8 @@ export default function AnalizScreen() {
   const c = useColors();
   const transactions = useAurum((s) => s.transactions);
   const categories = useAurum((s) => s.categories);
+  const lots = useAurum((s) => s.lots);
+  const debts = useAurum((s) => s.debts);
   const hidden = useAurum((s) => s.profile.hideBalances);
   const openReportExport = useUi((s) => s.openReportExport);
   const d = useDerived();
@@ -33,7 +35,10 @@ export default function AnalizScreen() {
   const [period, setPeriod] = useState<'3' | '6' | '12'>('6');
   const [expandedCatId, setExpandedCatId] = useState<string | null>(null);
   const monthsCount = Number(period);
-  const history = useMemo(() => cashflowHistory(transactions, d.month, monthsCount), [transactions, d.month, monthsCount]);
+  const history = useMemo(
+    () => cashflowHistory(transactions, d.month, monthsCount, lots, debts),
+    [transactions, lots, debts, d.month, monthsCount],
+  );
   const [selectedIdx, setSelectedIdx] = useState<number>(5);
   const safeIdx = history.length > 0 ? Math.min(selectedIdx, history.length - 1) : 0;
 
@@ -42,8 +47,8 @@ export default function AnalizScreen() {
     [history],
   );
   const shares = useMemo(
-    () => categoryBreakdown(transactions, categories, d.month, 'expense'),
-    [transactions, categories, d.month],
+    () => categoryBreakdown(transactions, categories, d.month, 'expense', lots, debts),
+    [transactions, categories, lots, d.month],
   );
 
   const savingsRate =
@@ -267,7 +272,7 @@ export default function AnalizScreen() {
           <Panel gap={SPACING.md}>
             {shares.map((s) => {
               const expanded = expandedCatId === s.categoryId;
-              const subs = expanded ? subcategoryBreakdown(transactions, d.month, s.categoryId) : [];
+              const subs = expanded ? subcategoryBreakdown(transactions, d.month, s.categoryId, lots, debts) : [];
               return (
                 <View key={s.categoryId} style={{ gap: 7 }}>
                   <Pressable

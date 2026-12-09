@@ -7,6 +7,7 @@ import {
   parseISO,
   toISO,
 } from './dates';
+import { ASSETS } from './market';
 import type {
   Account,
   AssetKey,
@@ -237,7 +238,12 @@ export interface MonthlyCashflow {
   plannedExpenseMinor: number;
 }
 
-export function monthlyCashflow(txs: readonly Transaction[], month: string): MonthlyCashflow {
+export function monthlyCashflow(
+  txs: readonly Transaction[],
+  month: string,
+  lots: readonly AssetLot[] = [],
+  debts: readonly DebtRecord[] = [],
+): MonthlyCashflow {
   const r: MonthlyCashflow = {
     incomeMinor: 0,
     expenseMinor: 0,
@@ -253,6 +259,20 @@ export function monthlyCashflow(txs: readonly Transaction[], month: string): Mon
     } else {
       if (tx.kind === 'income') r.plannedIncomeMinor += tx.amountMinor;
       else r.plannedExpenseMinor += tx.amountMinor;
+    }
+  }
+  for (const lot of lots) {
+    if (monthKey(lot.occurredOn) !== month || !lot.fundingAccountId) continue;
+    const total = lotTotalMinor(lot);
+    if (lot.side === 'buy') r.expenseMinor += total;
+    else r.incomeMinor += total;
+  }
+  for (const debt of debts) {
+    for (const p of debt.payments) {
+      if (monthKey(p.occurredOn) !== month) continue;
+      if (p.paymentSource === 'portfolio' || !p.fundingAccountId) continue;
+      if (debt.direction === 'owe') r.expenseMinor += p.totalPaidMinor;
+      else r.incomeMinor += p.totalPaidMinor;
     }
   }
   r.netMinor = r.incomeMinor - r.expenseMinor;
@@ -272,6 +292,8 @@ export function categoryBreakdown(
   categories: readonly Category[],
   month: string,
   kind: 'income' | 'expense',
+  lots: readonly AssetLot[] = [],
+  debts: readonly DebtRecord[] = [],
 ): CategoryShare[] {
   const byId = new Map(categories.map((c) => [c.id, c]));
   const sums = new Map<string, number>();
@@ -282,8 +304,44 @@ export function categoryBreakdown(
     sums.set(key, (sums.get(key) ?? 0) + tx.amountMinor);
     total += tx.amountMinor;
   }
+  for (const lot of lots) {
+    if (monthKey(lot.occurredOn) !== month || !lot.fundingAccountId) continue;
+    const matchKind = lot.side === 'buy' ? 'expense' : 'income';
+    if (matchKind !== kind) continue;
+    const amt = lotTotalMinor(lot);
+    sums.set('gold_fx', (sums.get('gold_fx') ?? 0) + amt);
+    total += amt;
+  }
+  for (const debt of debts) {
+    const matchKind = debt.direction === 'owe' ? 'expense' : 'income';
+    if (matchKind !== kind) continue;
+    for (const p of debt.payments) {
+      if (monthKey(p.occurredOn) !== month) continue;
+      if (p.paymentSource === 'portfolio' || !p.fundingAccountId) continue;
+      sums.set('debt_payment', (sums.get('debt_payment') ?? 0) + p.totalPaidMinor);
+      total += p.totalPaidMinor;
+    }
+  }
   return [...sums.entries()]
     .map(([categoryId, amountMinor]) => {
+      if (categoryId === 'gold_fx') {
+        return {
+          categoryId,
+          name: 'Altın & Döviz',
+          icon: 'Coins',
+          amountMinor,
+          share: total > 0 ? amountMinor / total : 0,
+        };
+      }
+      if (categoryId === 'debt_payment') {
+        return {
+          categoryId,
+          name: 'Borç Ödemesi',
+          icon: 'ArrowLeftRight',
+          amountMinor,
+          share: total > 0 ? amountMinor / total : 0,
+        };
+      }
       const cat = byId.get(categoryId);
       return {
         categoryId,
@@ -304,13 +362,15 @@ export interface SubcategoryShare {
 }
 
 /**
- * Seçili ay ve kategori içindeki alt kalem (İnternet, Su, Ekmek, Kola...) dağılımını çıkarır.
+ * Seçili ay ve kategori içindeki alt kalem (İnternet, Su, Ekmek, Kola, Çeyrek Altın...) dağılımını çıkarır.
  * Varsa ürün satırlarını (`lineItems`), yoksa `subcategory` veya işlem notunu kullanır.
  */
 export function subcategoryBreakdown(
   txs: readonly Transaction[],
   month: string,
   categoryId: string,
+  lots: readonly AssetLot[] = [],
+  debts: readonly DebtRecord[] = [],
 ): SubcategoryShare[] {
   const agg = new Map<string, { label: string; amountMinor: number; count: number }>();
   let total = 0;
@@ -325,6 +385,36 @@ export function subcategoryBreakdown(
     agg.set(key, cur);
     total += amountMinor;
   };
+
+  if (categoryId === 'gold_fx') {
+    for (const lot of lots) {
+      if (lot.side !== 'buy' || !lot.fundingAccountId || monthKey(lot.occurredOn) !== month) continue;
+      addEntry(ASSETS[lot.assetKey].name, lotTotalMinor(lot));
+    }
+    return [...agg.values()]
+      .map((entry) => ({
+        ...entry,
+        share: total > 0 ? entry.amountMinor / total : 0,
+      }))
+      .sort((a, b) => b.amountMinor - a.amountMinor);
+  }
+
+  if (categoryId === 'debt_payment') {
+    for (const debt of debts) {
+      if (debt.direction !== 'owe') continue;
+      for (const p of debt.payments) {
+        if (monthKey(p.occurredOn) !== month) continue;
+        if (p.paymentSource === 'portfolio' || !p.fundingAccountId) continue;
+        addEntry(debt.personName, p.totalPaidMinor);
+      }
+    }
+    return [...agg.values()]
+      .map((entry) => ({
+        ...entry,
+        share: total > 0 ? entry.amountMinor / total : 0,
+      }))
+      .sort((a, b) => b.amountMinor - a.amountMinor);
+  }
 
   for (const tx of txs) {
     if (tx.kind !== 'expense' || tx.status !== 'done' || monthKey(tx.occurredOn) !== month) continue;
@@ -420,11 +510,17 @@ export interface MonthPoint {
   expenseMinor: number;
 }
 
-export function cashflowHistory(txs: readonly Transaction[], endMonth: string, count: number): MonthPoint[] {
+export function cashflowHistory(
+  txs: readonly Transaction[],
+  endMonth: string,
+  count: number,
+  lots: readonly AssetLot[] = [],
+  debts: readonly DebtRecord[] = [],
+): MonthPoint[] {
   const points: MonthPoint[] = [];
   for (let i = count - 1; i >= 0; i--) {
     const month = addMonthsKey(endMonth, -i);
-    const cf = monthlyCashflow(txs, month);
+    const cf = monthlyCashflow(txs, month, lots, debts);
     points.push({ month, incomeMinor: cf.incomeMinor, expenseMinor: cf.expenseMinor });
   }
   return points;

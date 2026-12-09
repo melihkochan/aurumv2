@@ -96,9 +96,11 @@ export default function IslemlerScreen() {
       }
     }
 
-    if (filter === 'all' || filter === 'gold_debt') {
+    if (filter === 'all' || filter === 'gold_debt' || filter === 'expense' || filter === 'income') {
       for (const lot of lots) {
         if (monthKey(lot.occurredOn) !== month) continue;
+        if (filter === 'expense' && (lot.side !== 'buy' || !lot.fundingAccountId)) continue;
+        if (filter === 'income' && (lot.side !== 'sell' || !lot.fundingAccountId)) continue;
         const meta = ASSETS[lot.assetKey];
         if (q) {
           const acc = lot.fundingAccountId ? accounts.find((a) => a.id === lot.fundingAccountId)?.name ?? '' : '';
@@ -109,13 +111,19 @@ export default function IslemlerScreen() {
             'altın döviz portföy'.includes(q);
           if (!hit) continue;
         }
-        items.push({ kind: 'lot', id: `lot-${lot.id}`, occurredOn: lot.occurredOn, sortKey: lot.occurredOn, lot });
+        items.push({ kind: 'lot', id: `lot-${lot.id}`, occurredOn: lot.occurredOn, sortKey: lot.createdAt, lot });
       }
 
       for (const debt of debts) {
         const meta = debt.unit !== 'TRY' ? ASSETS[debt.unit] : undefined;
         for (const p of debt.payments) {
           if (monthKey(p.occurredOn) !== month) continue;
+          if (filter === 'expense' && (debt.direction !== 'owe' || p.paymentSource === 'portfolio' || !p.fundingAccountId)) {
+            continue;
+          }
+          if (filter === 'income' && (debt.direction !== 'owed' || p.paymentSource === 'portfolio' || !p.fundingAccountId)) {
+            continue;
+          }
           if (q) {
             const acc = p.fundingAccountId ? accounts.find((a) => a.id === p.fundingAccountId)?.name ?? '' : '';
             const hit =
@@ -130,7 +138,7 @@ export default function IslemlerScreen() {
             kind: 'debt_payment',
             id: `dp-${debt.id}-${p.id}`,
             occurredOn: p.occurredOn,
-            sortKey: p.occurredOn,
+            sortKey: p.createdAt,
             debt,
             payment: p,
           });
@@ -143,7 +151,7 @@ export default function IslemlerScreen() {
     );
   }, [transactions, lots, debts, month, query, filter, categories, accounts, docCountByTx]);
 
-  const cf = useMemo(() => monthlyCashflow(transactions, month), [transactions, month]);
+  const cf = useMemo(() => monthlyCashflow(transactions, month, lots, debts), [transactions, lots, debts, month]);
   const outflow = useMemo(
     () => monthlyOutflowBreakdown(transactions, debts, lots, month),
     [transactions, debts, lots, month],

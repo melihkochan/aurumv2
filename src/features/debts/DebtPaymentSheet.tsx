@@ -1,12 +1,13 @@
+import { Check, Coins } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Keyboard, View } from 'react-native';
+import { Keyboard, Pressable, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
 import { Chip, ChipRow, Field, FieldLabel, Segmented } from '@/components/ui/Controls';
 import { DatePickerField } from '@/components/ui/DatePickerField';
 import { GoldButton } from '@/components/ui/Parts';
 import { Sheet } from '@/components/ui/Sheet';
-import { todayISO } from '@/domain/dates';
-import { computeHoldings, summarizeDebt } from '@/domain/engine';
+import { formatDateTR, todayISO } from '@/domain/dates';
+import { computeHoldings, summarizeDebt, valueHoldings } from '@/domain/engine';
 import { ASSETS } from '@/domain/market';
 import { formatMoney, formatQuantity, parseAmountToMinor } from '@/domain/money';
 import type { DebtPaymentSource } from '@/domain/types';
@@ -47,11 +48,13 @@ export function DebtPaymentSheet() {
   const [accountId, setAccountId] = useState<string | null>(null);
   const [date, setDate] = useState(today);
   const [note, setNote] = useState('');
+  const [selectedLotId, setSelectedLotId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!visible || !debt) return;
     setError('');
+    setSelectedLotId(null);
     if (editingPayment) {
       setQty(debt.unit === 'TRY' ? '1' : String(editingPayment.quantity).replace('.', ','));
       setUnitPrice(priceToInput(editingPayment.unitPriceMinor));
@@ -89,13 +92,31 @@ export function DebtPaymentSheet() {
   const priceMinor = parseAmountToMinor(unitPrice);
   const totalPaidMinor = isTry ? priceMinor : Math.round(qtyNum * priceMinor);
 
+  const valuedPortfolio = useMemo(
+    () =>
+      valueHoldings(
+        computeHoldings(lots).filter((h) => h.quantity > 1e-6),
+        prices,
+      ),
+    [lots, prices],
+  );
+  const totalPortfolioMinor = useMemo(
+    () => valuedPortfolio.reduce((sum, h) => sum + h.marketValueMinor, 0),
+    [valuedPortfolio],
+  );
   const rawHeldQty = !isTry
-    ? computeHoldings(lots).find((h) => h.assetKey === debt.unit)?.quantity ?? 0
+    ? valuedPortfolio.find((h) => h.assetKey === debt.unit)?.quantity ?? 0
     : 0;
   const availablePortfolioQty =
     editingPayment?.paymentSource === 'portfolio' && debt.direction === 'owe'
       ? rawHeldQty + editingPayment.quantity
       : rawHeldQty;
+  const matchingBuyLots = useMemo(() => {
+    if (isTry) return [];
+    return [...lots]
+      .filter((l) => l.assetKey === debt.unit && l.side === 'buy')
+      .sort((a, b) => (a.occurredOn === b.occurredOn ? b.createdAt.localeCompare(a.createdAt) : b.occurredOn.localeCompare(a.occurredOn)));
+  }, [lots, debt.unit, isTry]);
 
   const remainingLabel = isTry
     ? formatMoney(summary.remainingAmount)
@@ -265,21 +286,155 @@ export function DebtPaymentSheet() {
           />
 
           {paymentSource === 'portfolio' ? (
-            <View
-              style={{
-                paddingHorizontal: 12,
-                paddingVertical: 9,
-                borderRadius: RADIUS.sm,
-                backgroundColor: c.surface2,
-                borderWidth: 1,
-                borderColor: c.border,
-              }}
-            >
-              <AText weight="medium" muted style={{ fontSize: 12, lineHeight: 17 }}>
-                {debt.direction === 'owe'
-                  ? `Elindeki ${meta!.short} portföyünden (${formatQuantity(availablePortfolioQty)} ${meta!.unit}) düşülür; banka hesabından ikinci kez para kesilmez.`
-                  : `Aldığın ${meta!.short} doğrudan portföyüne eklenir; banka hesabına nakit girişi yazılmaz.`}
-              </AText>
+            <View style={{ gap: SPACING.sm }}>
+              {/* Tüm Varlıklar Özeti */}
+              <View
+                style={{
+                  padding: 12,
+                  borderRadius: RADIUS.md,
+                  backgroundColor: c.surface2,
+                  borderWidth: 1,
+                  borderColor: c.border,
+                  gap: 8,
+                }}
+              >
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Coins size={14} color={c.gold} />
+                    <AText weight="bold" style={{ fontSize: 12.5 }}>
+                      Portföyündeki Varlıklar
+                    </AText>
+                  </View>
+                  <AText weight="bold" tabular style={{ fontSize: 12.5, color: c.gold }}>
+                    Toplam {formatMoney(totalPortfolioMinor, { decimals: false })}
+                  </AText>
+                </View>
+
+                {valuedPortfolio.length === 0 ? (
+                  <AText weight="medium" muted style={{ fontSize: 12, lineHeight: 17 }}>
+                    Portföyünde henüz aktif altın veya döviz varlığı yok. Altın aldığında veya hesabından ödeme seçtiğinde burada listelenir.
+                  </AText>
+                ) : (
+                  <View style={{ gap: 6 }}>
+                    {valuedPortfolio.map((h) => {
+                      const hm = ASSETS[h.assetKey];
+                      const isTarget = h.assetKey === debt.unit;
+                      return (
+                        <View
+                          key={h.assetKey}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            paddingHorizontal: 10,
+                            paddingVertical: 7,
+                            borderRadius: RADIUS.sm,
+                            backgroundColor: isTarget ? c.goldSoft : c.surface,
+                            borderWidth: 1,
+                            borderColor: isTarget ? c.goldBorder : c.border,
+                          }}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <AText weight={isTarget ? 'bold' : 'semibold'} style={{ fontSize: 12.5, color: isTarget ? c.gold : c.text }}>
+                              {hm.name}: {formatQuantity(h.quantity)} {hm.unit}
+                            </AText>
+                            <AText weight="medium" muted style={{ fontSize: 11 }}>
+                              Ort. maliyet {formatMoney(h.avgCostMinor, { decimals: false })}
+                            </AText>
+                          </View>
+                          <AText weight="bold" tabular style={{ fontSize: 12.5 }}>
+                            {formatMoney(h.marketValueMinor, { decimals: false })}
+                          </AText>
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
+
+                {debt.direction === 'owe' && availablePortfolioQty <= 0 ? (
+                  <AText weight="semibold" style={{ fontSize: 11.5, color: c.warning, lineHeight: 16 }}>
+                    Elinde {meta!.name} bulunmuyor. Kuyumcu/bankadan yeni aldıysan yukarıdan &ldquo;Hesaptan öde&rdquo;yi seçebilirsin.
+                  </AText>
+                ) : debt.direction === 'owe' ? (
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <AText weight="medium" muted style={{ fontSize: 11.5, flex: 1 }}>
+                      Banka bakiyenden tekrar düşülmez.
+                    </AText>
+                    <Pressable
+                      onPress={() => {
+                        tap();
+                        const fillQty = Math.min(summary.remainingAmount, availablePortfolioQty);
+                        setQty(String(fillQty).replace('.', ','));
+                      }}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                        borderRadius: RADIUS.pill,
+                        backgroundColor: c.goldSoft,
+                        borderWidth: 1,
+                        borderColor: c.goldBorder,
+                      }}
+                    >
+                      <AText weight="bold" style={{ fontSize: 11.5, color: c.gold }}>
+                        {formatQuantity(Math.min(summary.remainingAmount, availablePortfolioQty))} {meta!.unit} doldur
+                      </AText>
+                    </Pressable>
+                  </View>
+                ) : null}
+              </View>
+
+              {/* İlgili varlığın alış kayıtlarından tek tıkla seçim */}
+              {debt.direction === 'owe' && matchingBuyLots.length > 0 ? (
+                <View style={{ gap: 6 }}>
+                  <AText weight="semibold" muted style={{ fontSize: 11.5 }}>
+                    Alış kayıtlarından seç (dokununca adet & fiyat dolar)
+                  </AText>
+                  {matchingBuyLots.slice(0, 6).map((l) => {
+                    const selected = selectedLotId === l.id;
+                    const accName = l.fundingAccountId
+                      ? accounts.find((a) => a.id === l.fundingAccountId)?.name
+                      : undefined;
+                    return (
+                      <Pressable
+                        key={l.id}
+                        onPress={() => {
+                          tap();
+                          setSelectedLotId(l.id);
+                          const usable = availablePortfolioQty > 0 ? availablePortfolioQty : l.quantity;
+                          const pickQty = Math.min(l.quantity, Math.max(0.0001, usable), summary.remainingAmount || l.quantity);
+                          setQty(String(Number(pickQty.toFixed(4))).replace('.', ','));
+                          setUnitPrice(priceToInput(l.unitPriceMinor));
+                          if (l.note && !note.trim()) setNote(`${l.note} portföyünden`);
+                        }}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          paddingHorizontal: 11,
+                          paddingVertical: 9,
+                          borderRadius: RADIUS.sm,
+                          backgroundColor: selected ? c.goldSoft : c.surface2,
+                          borderWidth: 1,
+                          borderColor: selected ? c.goldBorder : c.border,
+                        }}
+                      >
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <AText weight="semibold" style={{ fontSize: 12.5, color: selected ? c.gold : c.text }}>
+                            {formatQuantity(l.quantity)} {meta!.unit} · {formatMoney(l.unitPriceMinor, { decimals: false })}
+                          </AText>
+                          <AText weight="medium" muted style={{ fontSize: 11 }}>
+                            {formatDateTR(l.occurredOn)}
+                            {accName ? ` · ${accName}` : ''}
+                            {l.note ? ` · ${l.note}` : ''}
+                          </AText>
+                        </View>
+                        {selected ? <Check size={15} color={c.gold} /> : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
             </View>
           ) : null}
 

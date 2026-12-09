@@ -63,6 +63,12 @@
           "cameraPermission": "Aurum, belge veya fiş çekmek için kameranı kullanır."
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Aurum, Web QR girişi ve belge fotoğrafı için kameranı kullanır."
+        }
+      ],
       "expo-sharing",
       "expo-notifications"
     ],

@@ -9,6 +9,7 @@ import {
   FolderLock,
   Moon,
   Pencil,
+  QrCode,
   Sparkles,
   Sun,
   User,
@@ -253,6 +254,50 @@ export default function AyarlarScreen() {
           </View>
           <ChevronRight size={15} color={c.muted} />
         </Pressable>
+
+        {auth.user ? (
+          <>
+            <View style={{ paddingHorizontal: SPACING.base }}>
+              <Divider inset={0} />
+            </View>
+            <Pressable
+              onPress={() => {
+                tap();
+                router.push('/qr-giris');
+              }}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                paddingHorizontal: SPACING.base,
+                paddingVertical: 14,
+                opacity: pressed ? 0.76 : 1,
+              })}
+            >
+              <View
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: RADIUS.sm,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: c.goldSoft,
+                }}
+              >
+                <QrCode size={17} color={c.gold} />
+              </View>
+              <View style={{ flex: 1, gap: 1 }}>
+                <AText weight="semibold" style={{ fontSize: 14.5 }}>
+                  Web&apos;e QR ile Bağlan
+                </AText>
+                <AText weight="medium" muted style={{ fontSize: 12 }} numberOfLines={1}>
+                  Tarayıcıdaki QR kodu okutarak oturum aç
+                </AText>
+              </View>
+              <ChevronRight size={15} color={c.muted} />
+            </Pressable>
+          </>
+        ) : null}
       </Panel>
 
       {/* 2. Tercihler & Finans Araçları */}

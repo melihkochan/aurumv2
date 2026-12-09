@@ -5,10 +5,12 @@ import {
   Bell,
   CalendarDays,
   ChevronRight,
+  Coins,
   Eye,
   EyeOff,
   FileText,
   FolderLock,
+  HandCoins,
   Plus,
   RefreshCw,
   Settings,
@@ -27,9 +29,10 @@ import { EmptyCard, GoldButton, IconButton, ProgressBar, SecondaryButton } from 
 import { Screen, SectionTitle } from '@/components/ui/Screen';
 import { TintIcon } from '@/components/ui/TintIcon';
 import { dayLabelTR, formatDateTR } from '@/domain/dates';
-import { cashflowHistory } from '@/domain/engine';
+import { cashflowHistory, lotTotalMinor } from '@/domain/engine';
 import { ASSETS, ASSET_ORDER } from '@/domain/market';
-import { formatMoney } from '@/domain/money';
+import { formatMoney, formatQuantity } from '@/domain/money';
+import type { AssetLot, DebtPayment, DebtRecord, Transaction } from '@/domain/types';
 import { useMarketSync } from '@/lib/marketClient';
 import { aurumStore, useAurum } from '@/store/useAurum';
 import { useDerived } from '@/store/useDerived';
@@ -54,6 +57,8 @@ export default function OzetScreen() {
   const transactions = useAurum((s) => s.transactions);
   const categories = useAurum((s) => s.categories);
   const accounts = useAurum((s) => s.accounts);
+  const lots = useAurum((s) => s.lots);
+  const debts = useAurum((s) => s.debts);
   const documents = useAurum((s) => s.documents);
   const prices = useAurum((s) => s.prices);
   const priceSource = useAurum((s) => s.priceSource ?? 'sample');
@@ -66,7 +71,10 @@ export default function OzetScreen() {
   const openTxDetail = useUi((s) => s.openTxDetail);
   const d = useDerived();
 
-  const history = useMemo(() => cashflowHistory(transactions, d.month, 6), [transactions, d.month]);
+  const history = useMemo(
+    () => cashflowHistory(transactions, d.month, 6, lots, debts),
+    [transactions, lots, debts, d.month],
+  );
 
   const docCountByTx = useMemo(() => {
     const map = new Map<string, number>();
@@ -78,18 +86,39 @@ export default function OzetScreen() {
     return map;
   }, [documents]);
 
-  const recent = useMemo(
-    () =>
-      [...transactions]
-        .filter((t) => t.status === 'done')
-        .sort((a, b) =>
-          a.occurredOn === b.occurredOn
-            ? b.createdAt.localeCompare(a.createdAt)
-            : b.occurredOn.localeCompare(a.occurredOn),
-        )
-        .slice(0, 5),
-    [transactions],
-  );
+  const recent = useMemo(() => {
+    type RecentItem =
+      | { kind: 'tx'; id: string; occurredOn: string; sortKey: string; tx: Transaction }
+      | { kind: 'lot'; id: string; occurredOn: string; sortKey: string; lot: AssetLot }
+      | {
+          kind: 'dp';
+          id: string;
+          occurredOn: string;
+          sortKey: string;
+          debt: DebtRecord;
+          payment: DebtPayment;
+        };
+    const all: RecentItem[] = [];
+    for (const t of transactions) {
+      if (t.status !== 'done') continue;
+      all.push({ kind: 'tx', id: t.id, occurredOn: t.occurredOn, sortKey: t.createdAt, tx: t });
+    }
+    for (const lot of lots) {
+      if (!lot.fundingAccountId) continue;
+      all.push({ kind: 'lot', id: `lot-${lot.id}`, occurredOn: lot.occurredOn, sortKey: lot.createdAt, lot });
+    }
+    for (const debt of debts) {
+      for (const p of debt.payments) {
+        if (p.paymentSource === 'portfolio' || !p.fundingAccountId) continue;
+        all.push({ kind: 'dp', id: `dp-${debt.id}-${p.id}`, occurredOn: p.occurredOn, sortKey: p.createdAt, debt, payment: p });
+      }
+    }
+    return all
+      .sort((a, b) =>
+        a.occurredOn === b.occurredOn ? b.sortKey.localeCompare(a.sortKey) : b.occurredOn.localeCompare(a.occurredOn),
+      )
+      .slice(0, 5);
+  }, [transactions, lots, debts]);
 
   const empty = transactions.length === 0 && d.valued.length === 0;
   const heldPnl = d.valued.reduce((s, h) => s + h.unrealizedPnlMinor, 0);
@@ -562,19 +591,111 @@ export default function OzetScreen() {
             }
           />
           <Panel padding={4}>
-            {recent.map((t, i) => (
-              <View key={t.id} style={{ paddingHorizontal: SPACING.md }}>
+            {recent.map((item, i) => (
+              <View key={item.id} style={{ paddingHorizontal: SPACING.md }}>
                 {i > 0 ? <Divider /> : null}
-                <Pressable onPress={() => openTxDetail(t.id)} style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}>
-                  <TxRow
-                    tx={t}
-                    categories={categories}
-                    accounts={accounts}
-                    today={d.today}
-                    showDay
-                    attachmentCount={docCountByTx.get(t.id) ?? 0}
-                  />
-                </Pressable>
+                {item.kind === 'tx' ? (
+                  <Pressable onPress={() => openTxDetail(item.tx.id)} style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}>
+                    <TxRow
+                      tx={item.tx}
+                      categories={categories}
+                      accounts={accounts}
+                      today={d.today}
+                      showDay
+                      attachmentCount={docCountByTx.get(item.tx.id) ?? 0}
+                    />
+                  </Pressable>
+                ) : item.kind === 'lot' ? (
+                  <Pressable
+                    onPress={() => router.push({ pathname: '/varlik/[key]', params: { key: item.lot.assetKey } })}
+                    style={({ pressed }) => ({
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 12,
+                      paddingVertical: 11,
+                      opacity: pressed ? 0.72 : 1,
+                    })}
+                  >
+                    <View
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: 12,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: c.goldSoft,
+                      }}
+                    >
+                      <Coins size={16} color={c.gold} />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <AText weight="semibold" numberOfLines={1} style={{ fontSize: 14 }}>
+                        {ASSETS[item.lot.assetKey].name} · {item.lot.side === 'buy' ? 'Alış' : 'Satış'}
+                      </AText>
+                      <AText weight="medium" muted numberOfLines={1} style={{ fontSize: 12 }}>
+                        {dayLabelTR(item.lot.occurredOn, d.today)} · {formatQuantity(item.lot.quantity)}{' '}
+                        {ASSETS[item.lot.assetKey].unit}
+                        {item.lot.fundingAccountId
+                          ? ` · ${accounts.find((a) => a.id === item.lot.fundingAccountId)?.name ?? 'Hesap'}`
+                          : ''}
+                      </AText>
+                    </View>
+                    <Money
+                      minor={item.lot.side === 'buy' ? -lotTotalMinor(item.lot) : lotTotalMinor(item.lot)}
+                      tone={item.lot.side === 'buy' ? 'neg' : 'pos'}
+                      signed
+                      weight="bold"
+                      size={14}
+                      decimals={false}
+                    />
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    onPress={() => {
+                      useUi.getState().setKasaTabIntent('debts');
+                      router.push('/kasa?tab=debts');
+                    }}
+                    style={({ pressed }) => ({
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 12,
+                      paddingVertical: 11,
+                      opacity: pressed ? 0.72 : 1,
+                    })}
+                  >
+                    <View
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: 12,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: item.debt.direction === 'owe' ? c.negSoft : c.posSoft,
+                      }}
+                    >
+                      <HandCoins size={16} color={item.debt.direction === 'owe' ? c.neg : c.pos} />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <AText weight="semibold" numberOfLines={1} style={{ fontSize: 14 }}>
+                        {item.debt.personName} · {item.debt.direction === 'owe' ? 'Borç ödemesi' : 'Tahsilat'}
+                      </AText>
+                      <AText weight="medium" muted numberOfLines={1} style={{ fontSize: 12 }}>
+                        {dayLabelTR(item.payment.occurredOn, d.today)}
+                        {item.payment.fundingAccountId
+                          ? ` · ${accounts.find((a) => a.id === item.payment.fundingAccountId)?.name ?? 'Hesap'}`
+                          : ''}
+                      </AText>
+                    </View>
+                    <Money
+                      minor={item.debt.direction === 'owe' ? -item.payment.totalPaidMinor : item.payment.totalPaidMinor}
+                      tone={item.debt.direction === 'owe' ? 'neg' : 'pos'}
+                      signed
+                      weight="bold"
+                      size={14}
+                      decimals={false}
+                    />
+                  </Pressable>
+                )}
               </View>
             ))}
           </Panel>

@@ -30,8 +30,8 @@ export function useDerived() {
     const holdings = computeHoldings(lots);
     const valued = valueHoldings(holdings, prices);
     const nw = netWorth(accounts, balances, valued, prices, debts);
-    const cf = monthlyCashflow(transactions, month);
-    const expenseShares = categoryBreakdown(transactions, categories, month, 'expense');
+    const cf = monthlyCashflow(transactions, month, lots, debts);
+    const expenseShares = categoryBreakdown(transactions, categories, month, 'expense', lots, debts);
     const upcoming = upcomingRecurring(recurring, today, 31);
     const projection = remainingMonthProjection(recurring, today);
     const debtTotals = summarizeAllDebts(debts, prices);

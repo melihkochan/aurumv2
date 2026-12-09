@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_CATEGORIES } from '@/domain/categories';
 import {
   accountBalances,
+  categoryBreakdown,
   computeGrossFromNet,
   computeHoldings,
+  monthlyCashflow,
   monthlyOutflowBreakdown,
   subcategoryBreakdown,
 } from '@/domain/engine';
 import { type CloudSnapshot, mergeCloudAndLocalData } from '@/domain/cloudSync';
 import { todayISO } from '@/domain/dates';
+import { parseQrPayload } from '@/domain/qr';
 import { createAurumStore, extractAurumData } from '@/store/createAurumStore';
 import type { StateStorage } from 'zustand/middleware';
 
@@ -212,5 +216,132 @@ describe('Aurum v3 Upgrades', () => {
 
     store.getState().deleteWatchItem(watch.id);
     expect(store.getState().watchlist).toHaveLength(0);
+  });
+
+  it('bankadan altın alışı ve nakit borç ödemesini aylık gelir-gidere ve kategori kırılımına işler', () => {
+    const month = todayISO().slice(0, 7);
+    const cf = monthlyCashflow(
+      [
+        {
+          id: 't1',
+          kind: 'income',
+          amountMinor: 3_000_000,
+          accountId: 'acc_bank',
+          categoryId: 'salary',
+          occurredOn: `${month}-01`,
+          status: 'done',
+          createdAt: '2026-12-01T09:00:00Z',
+        },
+        {
+          id: 't2',
+          kind: 'expense',
+          amountMinor: 500_000,
+          accountId: 'acc_bank',
+          categoryId: 'rent',
+          occurredOn: `${month}-02`,
+          status: 'done',
+          createdAt: '2026-12-02T09:00:00Z',
+        },
+      ],
+      month,
+      [
+        {
+          id: 'l1',
+          assetKey: 'quarterGold',
+          side: 'buy',
+          quantity: 2,
+          unitPriceMinor: 842_000,
+          occurredOn: `${month}-05`,
+          fundingAccountId: 'acc_bank',
+          createdAt: '2026-12-05T09:00:00Z',
+        },
+      ],
+      [
+        {
+          id: 'd1',
+          direction: 'owe',
+          personName: 'Abim',
+          unit: 'quarterGold',
+          totalAmount: 4,
+          payments: [
+            {
+              id: 'p_port',
+              quantity: 1,
+              unitPriceMinor: 842_000,
+              totalPaidMinor: 842_000,
+              occurredOn: `${month}-06`,
+              paymentSource: 'portfolio',
+              createdAt: '2026-12-06T09:00:00Z',
+            },
+            {
+              id: 'p_cash',
+              quantity: 1,
+              unitPriceMinor: 850_000,
+              totalPaidMinor: 850_000,
+              occurredOn: `${month}-07`,
+              paymentSource: 'account',
+              fundingAccountId: 'acc_bank',
+              createdAt: '2026-12-07T09:00:00Z',
+            },
+          ],
+          createdAt: '2026-12-01T09:00:00Z',
+        },
+      ],
+    );
+    // Gider: 500.000 kira + 1.684.000 altın alışı + 850.000 hesaptan borç ödemesi (portföyden ödeme çift sayılmaz)
+    expect(cf.incomeMinor).toBe(3_000_000);
+    expect(cf.expenseMinor).toBe(500_000 + 1_684_000 + 850_000);
+
+    const cats = categoryBreakdown(
+      [],
+      DEFAULT_CATEGORIES,
+      month,
+      'expense',
+      [
+        {
+          id: 'l1',
+          assetKey: 'quarterGold',
+          side: 'buy',
+          quantity: 2,
+          unitPriceMinor: 842_000,
+          occurredOn: `${month}-05`,
+          fundingAccountId: 'acc_bank',
+          createdAt: '2026-12-05T09:00:00Z',
+        },
+      ],
+      [],
+    );
+    expect(cats[0]?.categoryId).toBe('gold_fx');
+    expect(cats[0]?.amountMinor).toBe(1_684_000);
+
+    const sub = subcategoryBreakdown(
+      [],
+      month,
+      'gold_fx',
+      [
+        {
+          id: 'l1',
+          assetKey: 'quarterGold',
+          side: 'buy',
+          quantity: 2,
+          unitPriceMinor: 842_000,
+          occurredOn: `${month}-05`,
+          fundingAccountId: 'acc_bank',
+          createdAt: '2026-12-05T09:00:00Z',
+        },
+      ],
+      [],
+    );
+    expect(sub[0]?.label).toBe('Çeyrek Altın');
+    expect(sub[0]?.amountMinor).toBe(1_684_000);
+  });
+
+  it('QR URI ve manuel 8 haneli eşleştirme kodunu doğru ayrıştırır', () => {
+    expect(parseQrPayload('aurum://qr-login?id=550e8400-e29b-41d4-a716-446655440000&code=ab12-cd34')).toEqual({
+      id: '550e8400-e29b-41d4-a716-446655440000',
+      code: 'AB12CD34',
+    });
+    expect(parseQrPayload('  wxyz-9876 ')).toEqual({ code: 'WXYZ9876' });
+    expect(parseQrPayload('geçersiz')).toBeNull();
   });
 });

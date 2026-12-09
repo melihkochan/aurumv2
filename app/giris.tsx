@@ -1,4 +1,5 @@
-import { CheckCircle2, Cloud, KeyRound, LogOut, Mail, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { CheckCircle2, Cloud, KeyRound, LogOut, Mail, QrCode, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
@@ -18,6 +19,7 @@ type AuthTab = 'signin' | 'signup' | 'forgot';
 
 export default function GirisScreen() {
   const c = useColors();
+  const router = useRouter();
   const auth = useAuth();
   const storeState = useAurum((s) => s);
 
@@ -149,6 +151,12 @@ export default function GirisScreen() {
               loading={auth.syncStatus === 'syncing'}
               icon={<RefreshCw size={16} color={c.onGold} />}
               onPress={() => auth.syncNow()}
+            />
+
+            <SecondaryButton
+              label="Web'e QR ile Bağlan"
+              icon={<QrCode size={15} color={c.gold} />}
+              onPress={() => router.push('/qr-giris')}
             />
 
             <SecondaryButton
