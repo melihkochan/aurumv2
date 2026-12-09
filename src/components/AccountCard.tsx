@@ -42,12 +42,43 @@ export function AccountCard({
   onDelete,
 }: AccountCardProps) {
   const c = useColors();
+  const accent = account.cardColor;
 
   return (
     <View>
       <Pressable onPress={onPress} style={({ pressed }) => ({ opacity: pressed ? 0.78 : 1 })}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md, paddingVertical: 12 }}>
-          <TintIcon name={KIND_ICON[account.kind]} colorKey={account.id} />
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: SPACING.md,
+            paddingVertical: 12,
+            borderLeftWidth: accent ? 4 : 0,
+            borderLeftColor: accent ?? 'transparent',
+            paddingLeft: accent ? 10 : 0,
+            borderRadius: accent ? 6 : 0,
+          }}
+        >
+          {accent ? (
+            <View
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 12,
+                backgroundColor: `${accent}24`,
+                borderWidth: 1,
+                borderColor: `${accent}66`,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <AText weight="bold" style={{ fontSize: 12, color: accent }}>
+                {account.name.slice(0, 2).toUpperCase()}
+              </AText>
+            </View>
+          ) : (
+            <TintIcon name={KIND_ICON[account.kind]} colorKey={account.id} />
+          )}
           <View style={{ flex: 1, gap: 2 }}>
             <AText weight="semibold" style={{ fontSize: 14.5 }} numberOfLines={1}>
               {account.name}

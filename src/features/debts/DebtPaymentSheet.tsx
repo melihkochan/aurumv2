@@ -51,6 +51,33 @@ export function DebtPaymentSheet() {
   const [selectedLotId, setSelectedLotId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
+  const debtUnit = debt?.unit;
+  const isTryDebt = !debtUnit || debtUnit === 'TRY';
+
+  const valuedPortfolio = useMemo(
+    () =>
+      valueHoldings(
+        computeHoldings(lots).filter((h) => h.quantity > 1e-6),
+        prices,
+      ),
+    [lots, prices],
+  );
+  const totalPortfolioMinor = useMemo(
+    () => valuedPortfolio.reduce((sum, h) => sum + h.marketValueMinor, 0),
+    [valuedPortfolio],
+  );
+  const rawHeldQty = !isTryDebt && debtUnit
+    ? valuedPortfolio.find((h) => h.assetKey === debtUnit)?.quantity ?? 0
+    : 0;
+  const matchingBuyLots = useMemo(() => {
+    if (isTryDebt || !debtUnit) return [];
+    return [...lots]
+      .filter((l) => l.assetKey === debtUnit && l.side === 'buy')
+      .sort((a, b) =>
+        a.occurredOn === b.occurredOn ? b.createdAt.localeCompare(a.createdAt) : b.occurredOn.localeCompare(a.occurredOn),
+      );
+  }, [lots, debtUnit, isTryDebt]);
+
   useEffect(() => {
     if (!visible || !debt) return;
     setError('');
@@ -69,11 +96,11 @@ export function DebtPaymentSheet() {
 
     setQty(debt.unit === 'TRY' ? '1' : '');
     setUnitPrice(debt.unit === 'TRY' ? '' : priceToInput(prices[debt.unit]));
-    setPaymentSource('none');
+    setPaymentSource(debt.unit !== 'TRY' && debt.direction === 'owe' && rawHeldQty > 0 ? 'portfolio' : 'none');
     setAccountId(activeAccounts[0]?.id ?? accounts[0]?.id ?? null);
     setDate(todayISO());
     setNote('');
-  }, [visible, debt, editingPayment, prices, activeAccounts, accounts]);
+  }, [visible, debt, editingPayment, prices, activeAccounts, accounts, rawHeldQty]);
 
   if (!debt) {
     return (
@@ -92,31 +119,10 @@ export function DebtPaymentSheet() {
   const priceMinor = parseAmountToMinor(unitPrice);
   const totalPaidMinor = isTry ? priceMinor : Math.round(qtyNum * priceMinor);
 
-  const valuedPortfolio = useMemo(
-    () =>
-      valueHoldings(
-        computeHoldings(lots).filter((h) => h.quantity > 1e-6),
-        prices,
-      ),
-    [lots, prices],
-  );
-  const totalPortfolioMinor = useMemo(
-    () => valuedPortfolio.reduce((sum, h) => sum + h.marketValueMinor, 0),
-    [valuedPortfolio],
-  );
-  const rawHeldQty = !isTry
-    ? valuedPortfolio.find((h) => h.assetKey === debt.unit)?.quantity ?? 0
-    : 0;
   const availablePortfolioQty =
     editingPayment?.paymentSource === 'portfolio' && debt.direction === 'owe'
       ? rawHeldQty + editingPayment.quantity
       : rawHeldQty;
-  const matchingBuyLots = useMemo(() => {
-    if (isTry) return [];
-    return [...lots]
-      .filter((l) => l.assetKey === debt.unit && l.side === 'buy')
-      .sort((a, b) => (a.occurredOn === b.occurredOn ? b.createdAt.localeCompare(a.createdAt) : b.occurredOn.localeCompare(a.occurredOn)));
-  }, [lots, debt.unit, isTry]);
 
   const remainingLabel = isTry
     ? formatMoney(summary.remainingAmount)

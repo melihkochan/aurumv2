@@ -92,6 +92,7 @@ export default function RootLayout() {
               <Stack.Screen name="ayarlar" />
               <Stack.Screen name="giris" />
               <Stack.Screen name="qr-giris" />
+              <Stack.Screen name="ortak-borclar" />
             </Stack>
             <AddSheet />
             <GoalSheet />

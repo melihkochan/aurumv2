@@ -7,6 +7,7 @@ web-build/
 .env.local
 expo-env.d.ts
 src/uniwind-types.d.ts
+supabase/.temp/
 *.jks
 *.p8
 *.p12

@@ -34,6 +34,7 @@ export interface CloudSnapshot {
   profileName?: string;
   theme?: ThemePref;
   hideBalances?: boolean;
+  vaultPinHash?: string;
   customSubcategories?: Record<string, string[]>;
   accounts: Account[];
   transactions: Transaction[];
@@ -56,6 +57,7 @@ export interface RemotePreferencesRow {
   user_id: string;
   theme: ThemePref;
   hide_balances: boolean;
+  vault_pin_hash?: string | null;
   custom_subcategories?: Record<string, string[]> | null;
 }
 
@@ -66,6 +68,12 @@ export interface RemoteAccountRow {
   kind: AccountKind;
   currency: Currency;
   opening_balance_minor: number | string;
+  card_color?: string | null;
+  bank_name?: string | null;
+  holder_name?: string | null;
+  last4?: string | null;
+  expiry?: string | null;
+  iban?: string | null;
   created_at: string;
 }
 
@@ -332,6 +340,7 @@ export function computeSyncFingerprint(data: AurumData): string {
       name: data.profile.name.trim(),
       theme: data.profile.theme,
       hideBalances: data.profile.hideBalances,
+      vaultPinHash: data.profile.vaultPinHash ?? null,
       customSubcategories: data.profile.customSubcategories ?? null,
     },
     accounts: byId(data.accounts).map((a) => ({
@@ -340,6 +349,12 @@ export function computeSyncFingerprint(data: AurumData): string {
       kind: a.kind,
       currency: a.currency,
       openingBalanceMinor: a.openingBalanceMinor,
+      cardColor: a.cardColor ?? null,
+      bankName: a.bankName ?? null,
+      holderName: a.holderName ?? null,
+      last4: a.last4 ?? null,
+      expiry: a.expiry ?? null,
+      iban: a.iban ?? null,
     })),
     recurring: byId(data.recurring).map((r) => ({
       id: r.id,
@@ -464,6 +479,12 @@ export function mapRemoteRowsToCloudSnapshot(raw: RawCloudTables): CloudSnapshot
       kind: a.kind,
       currency: a.currency,
       openingBalanceMinor: toInt(a.opening_balance_minor, 0),
+      cardColor: a.card_color ?? undefined,
+      bankName: a.bank_name ?? undefined,
+      holderName: a.holder_name ?? undefined,
+      last4: a.last4 ?? undefined,
+      expiry: a.expiry ?? undefined,
+      iban: a.iban ?? undefined,
       createdAt: a.created_at,
     }))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -671,6 +692,7 @@ export function mapRemoteRowsToCloudSnapshot(raw: RawCloudTables): CloudSnapshot
     profileName: profileRow?.display_name ?? undefined,
     theme: prefRow?.theme,
     hideBalances: prefRow?.hide_balances,
+    vaultPinHash: prefRow?.vault_pin_hash ?? undefined,
     customSubcategories: sanitizeCustomSubcategories(prefRow?.custom_subcategories),
     accounts,
     transactions,
@@ -713,6 +735,12 @@ export function applyCloudSnapshotToLocal(local: AurumData, cloud: CloudSnapshot
     if (!prev) return a;
     return {
       ...a,
+      cardColor: a.cardColor ?? prev.cardColor,
+      bankName: a.bankName ?? prev.bankName,
+      holderName: a.holderName ?? prev.holderName,
+      last4: a.last4 ?? prev.last4,
+      expiry: a.expiry ?? prev.expiry,
+      iban: a.iban ?? prev.iban,
       creditLimitMinor: prev.creditLimitMinor,
       paymentDueDay: prev.paymentDueDay,
       archived: prev.archived,
@@ -736,6 +764,7 @@ export function applyCloudSnapshotToLocal(local: AurumData, cloud: CloudSnapshot
       name: cloud.profileName !== undefined ? cloud.profileName : local.profile.name,
       theme: cloud.theme ?? local.profile.theme,
       hideBalances: cloud.hideBalances ?? local.profile.hideBalances,
+      vaultPinHash: cloud.vaultPinHash !== undefined ? cloud.vaultPinHash : local.profile.vaultPinHash,
       customSubcategories: cloud.customSubcategories ?? local.profile.customSubcategories,
     },
     accounts,
@@ -778,6 +807,12 @@ export function mergeCloudAndLocalData(local: AurumData, cloud: CloudSnapshot): 
     if (prev) {
       accounts[i] = {
         ...accounts[i]!,
+        cardColor: accounts[i]!.cardColor ?? prev.cardColor,
+        bankName: accounts[i]!.bankName ?? prev.bankName,
+        holderName: accounts[i]!.holderName ?? prev.holderName,
+        last4: accounts[i]!.last4 ?? prev.last4,
+        expiry: accounts[i]!.expiry ?? prev.expiry,
+        iban: accounts[i]!.iban ?? prev.iban,
         creditLimitMinor: accounts[i]!.creditLimitMinor ?? prev.creditLimitMinor,
         paymentDueDay: accounts[i]!.paymentDueDay ?? prev.paymentDueDay,
         archived: accounts[i]!.archived ?? prev.archived,
@@ -815,6 +850,7 @@ export function mergeCloudAndLocalData(local: AurumData, cloud: CloudSnapshot): 
       name: cloud.profileName || local.profile.name,
       theme: local.profile.theme,
       hideBalances: local.profile.hideBalances,
+      vaultPinHash: local.profile.vaultPinHash ?? cloud.vaultPinHash,
       customSubcategories: mergeCustomSubcategories(cloud.customSubcategories, local.profile.customSubcategories),
     },
     accounts,

@@ -71,10 +71,10 @@ export async function pullCloudSnapshot(userId: string, supabase: SupabaseClient
     watchRes,
   ] = await Promise.all([
     supabase.from('profiles').select('id, display_name').eq('id', userId),
-    supabase.from('user_preferences').select('user_id, theme, hide_balances, custom_subcategories').eq('user_id', userId),
+    supabase.from('user_preferences').select('user_id, theme, hide_balances, vault_pin_hash, custom_subcategories').eq('user_id', userId),
     supabase
       .from('accounts')
-      .select('id, client_id, name, kind, currency, opening_balance_minor, created_at')
+      .select('id, client_id, name, kind, currency, opening_balance_minor, card_color, bank_name, holder_name, last4, expiry, iban, created_at')
       .eq('user_id', userId),
     supabase
       .from('recurring_transactions')
@@ -130,8 +130,20 @@ export async function pullCloudSnapshot(userId: string, supabase: SupabaseClient
   if (isMissingSchemaFeatureError(prefsRes.error)) {
     prefsRes = (await supabase
       .from('user_preferences')
-      .select('user_id, theme, hide_balances')
+      .select('user_id, theme, hide_balances, custom_subcategories')
       .eq('user_id', userId)) as typeof prefsRes;
+    if (isMissingSchemaFeatureError(prefsRes.error)) {
+      prefsRes = (await supabase
+        .from('user_preferences')
+        .select('user_id, theme, hide_balances')
+        .eq('user_id', userId)) as typeof prefsRes;
+    }
+  }
+  if (isMissingSchemaFeatureError(accountsRes.error)) {
+    accountsRes = (await supabase
+      .from('accounts')
+      .select('id, client_id, name, kind, currency, opening_balance_minor, created_at')
+      .eq('user_id', userId)) as typeof accountsRes;
   }
   if (isMissingSchemaFeatureError(txRes.error)) {
     txRes = (await supabase
@@ -241,10 +253,22 @@ export async function pushLocalSnapshotToCloud(
       user_id: userId,
       theme: data.profile.theme,
       hide_balances: data.profile.hideBalances,
+      vault_pin_hash: data.profile.vaultPinHash ?? null,
       custom_subcategories: data.profile.customSubcategories ?? null,
     },
     { onConflict: 'user_id' },
   );
+  if (isMissingSchemaFeatureError(prefErr)) {
+    ({ error: prefErr } = await supabase.from('user_preferences').upsert(
+      {
+        user_id: userId,
+        theme: data.profile.theme,
+        hide_balances: data.profile.hideBalances,
+        custom_subcategories: data.profile.customSubcategories ?? null,
+      },
+      { onConflict: 'user_id' },
+    ));
+  }
   if (isMissingSchemaFeatureError(prefErr)) {
     ({ error: prefErr } = await supabase.from('user_preferences').upsert(
       {
@@ -260,7 +284,7 @@ export async function pushLocalSnapshotToCloud(
   // 2. Hesaplar (client_id -> UUID map)
   const accMap = new Map<string, string>();
   if (data.accounts.length > 0) {
-    const { data: rows, error } = await supabase
+    let { data: rows, error } = await supabase
       .from('accounts')
       .upsert(
         data.accounts.map((a) => ({
@@ -270,10 +294,32 @@ export async function pushLocalSnapshotToCloud(
           kind: a.kind,
           currency: a.currency,
           opening_balance_minor: a.openingBalanceMinor,
+          card_color: a.cardColor ?? null,
+          bank_name: a.bankName ?? null,
+          holder_name: a.holderName ?? null,
+          last4: a.last4 ?? null,
+          expiry: a.expiry ?? null,
+          iban: a.iban ?? null,
         })),
         { onConflict: 'user_id,client_id' },
       )
       .select('id, client_id');
+    if (isMissingSchemaFeatureError(error)) {
+      ({ data: rows, error } = await supabase
+        .from('accounts')
+        .upsert(
+          data.accounts.map((a) => ({
+            user_id: userId,
+            client_id: a.id,
+            name: a.name,
+            kind: a.kind,
+            currency: a.currency,
+            opening_balance_minor: a.openingBalanceMinor,
+          })),
+          { onConflict: 'user_id,client_id' },
+        )
+        .select('id, client_id'));
+    }
     if (error) throw new Error(`Hesap eşitleme hatası: ${error.message}`);
     for (const r of rows ?? []) accMap.set(r.client_id, r.id);
     uploadedRecords += rows?.length ?? 0;

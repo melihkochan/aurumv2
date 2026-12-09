@@ -1,9 +1,12 @@
 import { useRouter } from 'expo-router';
 import {
+  ArrowDownLeft,
   ArrowLeftRight,
+  ArrowUpRight,
   BarChart3,
   Bell,
   CalendarDays,
+  ChevronDown,
   ChevronRight,
   Coins,
   Eye,
@@ -15,8 +18,9 @@ import {
   RefreshCw,
   Settings,
   TrendingUp,
+  Users,
 } from 'lucide-react-native';
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { NetWorthAreaChart } from '@/components/charts/NetWorthAreaChart';
 import { Divider, TxRow } from '@/components/TxRow';
@@ -124,6 +128,17 @@ export default function OzetScreen() {
   const heldPnl = d.valued.reduce((s, h) => s + h.unrealizedPnlMinor, 0);
   const topShares = d.expenseShares.slice(0, 3);
   const hasAlert = d.upcoming.length > 0 || (d.cf.incomeMinor > 0 && d.cf.expenseMinor > d.cf.incomeMinor * 0.8);
+  const activeAccounts = useMemo(() => accounts.filter((a) => !a.archived), [accounts]);
+  const [walletAccIndex, setWalletAccIndex] = useState(0); // 0 = Toplam Net Varlık
+  const selectedWalletAccount = walletAccIndex > 0 ? activeAccounts[walletAccIndex - 1] : undefined;
+  const walletBalanceMinor = selectedWalletAccount
+    ? (d.balances[selectedWalletAccount.id] ?? 0)
+    : d.nw.totalMinor;
+  const walletCurrency = selectedWalletAccount ? selectedWalletAccount.currency : 'TRY';
+  const cycleWalletAccount = () => {
+    const totalChoices = activeAccounts.length + 1;
+    setWalletAccIndex((idx) => (idx + 1) % totalChoices);
+  };
 
   const header = (
     <DashboardHeader
@@ -154,20 +169,164 @@ export default function OzetScreen() {
 
   return (
     <Screen header={header}>
-      {/* Hero Net Varlık + Şampanya Altın Performans Grafiği */}
+      {/* BeUI-Inspired Aurum Wallet Card Hero */}
       <View style={{ gap: SPACING.base, paddingTop: SPACING.xs }}>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: SPACING.md }}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Money minor={d.nw.totalMinor} size={40} weight="bold" />
-            <AText weight="medium" muted style={{ fontSize: 13 }}>
-              Toplam net varlık
-              {d.nw.debtsPayableMinor > 0 || d.nw.receivablesMinor > 0 ? ' · Borç & alacak dahil' : ''}
-            </AText>
+        <Panel
+          padding={SPACING.base}
+          gap={SPACING.base}
+          style={{
+            borderColor: selectedWalletAccount?.cardColor ? `${selectedWalletAccount.cardColor}55` : c.goldBorder,
+          }}
+        >
+          {/* Top Row: Account Selector Pill + Eye + Plus */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Pressable
+              onPress={cycleWalletAccount}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: RADIUS.pill,
+                backgroundColor: c.surface2,
+                borderWidth: 1,
+                borderColor: c.border,
+              }}
+            >
+              <View
+                style={{
+                  width: 14,
+                  height: 14,
+                  borderRadius: 7,
+                  backgroundColor: selectedWalletAccount?.cardColor ?? c.gold,
+                }}
+              />
+              <AText weight="semibold" style={{ fontSize: 13 }}>
+                {selectedWalletAccount ? selectedWalletAccount.name : 'Ana Cüzdan (Net)'}
+              </AText>
+              <ChevronDown size={14} color={c.muted} />
+            </Pressable>
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Pressable
+                onPress={() => aurumStore.getState().setProfile({ hideBalances: !hidden })}
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 17,
+                  backgroundColor: c.surface2,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {hidden ? <EyeOff size={15} color={c.muted} /> : <Eye size={15} color={c.muted} />}
+              </Pressable>
+              <Pressable
+                onPress={() => openAdd('expense')}
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 17,
+                  backgroundColor: c.goldSoft,
+                  borderWidth: 1,
+                  borderColor: c.goldBorder,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Plus size={16} color={c.gold} strokeWidth={2.2} />
+              </Pressable>
+            </View>
           </View>
-          <IconButton accessibilityLabel="Hızlı işlem ekle" size={40} onPress={() => openAdd('expense')}>
-            <Plus size={18} color={c.text} strokeWidth={2} />
-          </IconButton>
-        </View>
+
+          {/* Center Balance + Trend Pill */}
+          <View style={{ alignItems: 'center', gap: 6, paddingVertical: 4 }}>
+            <AText weight="medium" muted style={{ fontSize: 12 }}>
+              {selectedWalletAccount
+                ? `${selectedWalletAccount.currency} Güncel Bakiye`
+                : `Toplam Net Varlık${d.nw.debtsPayableMinor > 0 || d.nw.receivablesMinor > 0 ? ' · Borç & Alacak Dahil' : ''}`}
+            </AText>
+            <Money minor={walletBalanceMinor} currency={walletCurrency} size={38} weight="bold" />
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+                borderRadius: RADIUS.pill,
+                backgroundColor: d.cf.netMinor >= 0 ? c.posSoft : c.negSoft,
+              }}
+            >
+              <TrendingUp size={13} color={d.cf.netMinor >= 0 ? c.pos : c.neg} />
+              <AText
+                weight="bold"
+                tabular
+                style={{ fontSize: 12, color: d.cf.netMinor >= 0 ? c.pos : c.neg }}
+              >
+                Bu ay net: {formatMoney(d.cf.netMinor, { signed: true, decimals: false, hidden })}
+              </AText>
+            </View>
+          </View>
+
+          {/* 4 Circular Quick Action Buttons */}
+          <View style={{ flexDirection: 'row', justifyContent: 'space-around', paddingTop: 2 }}>
+            {[
+              {
+                key: 'expense',
+                label: 'Gider',
+                icon: <ArrowUpRight size={18} color={c.text} />,
+                onPress: () => openAdd('expense'),
+              },
+              {
+                key: 'income',
+                label: 'Gelir',
+                icon: <ArrowDownLeft size={18} color={c.pos} />,
+                onPress: () => openAdd('income'),
+              },
+              {
+                key: 'asset',
+                label: 'Altın/FX',
+                icon: <Coins size={18} color={c.gold} />,
+                onPress: () => openAdd('asset'),
+              },
+              {
+                key: 'debts',
+                label: 'Borçlar',
+                icon: <HandCoins size={18} color={c.text} />,
+                onPress: () => {
+                  useUi.getState().setKasaTabIntent('debts');
+                  router.push('/kasa?tab=debts');
+                },
+              },
+            ].map((act) => (
+              <Pressable
+                key={act.key}
+                onPress={act.onPress}
+                style={({ pressed }) => ({ alignItems: 'center', gap: 6, opacity: pressed ? 0.72 : 1 })}
+              >
+                <View
+                  style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: 24,
+                    backgroundColor: c.surface2,
+                    borderWidth: 1,
+                    borderColor: c.border,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {act.icon}
+                </View>
+                <AText weight="semibold" style={{ fontSize: 11.5 }}>
+                  {act.label}
+                </AText>
+              </Pressable>
+            ))}
+          </View>
+        </Panel>
 
         {!empty ? <NetWorthAreaChart currentNetWorthMinor={d.nw.totalMinor} history={history} hidden={hidden} /> : null}
 
@@ -270,6 +429,27 @@ export default function OzetScreen() {
 
       {/* Bağlamsal Hızlı Kısayollar */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: SPACING.sm, paddingRight: 16 }}>
+        <Pressable
+          onPress={() => router.push('/ortak-borclar' as never)}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 13,
+            paddingVertical: 9,
+            borderRadius: RADIUS.pill,
+            backgroundColor: c.surface,
+            borderWidth: 1,
+            borderColor: c.goldBorder,
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
+          <Users size={14} color={c.gold} strokeWidth={1.9} />
+          <AText weight="semibold" style={{ fontSize: 12.5 }}>
+            Ortak Borç
+          </AText>
+        </Pressable>
+
         <Pressable
           onPress={() => router.push('/belgeler')}
           style={({ pressed }) => ({

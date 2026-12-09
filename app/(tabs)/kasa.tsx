@@ -1,8 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CalendarClock, ChevronDown, ChevronRight, ChevronUp, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { AccountCard } from '@/components/AccountCard';
+import { BankCardSleeve } from '@/components/BankCardSleeve';
 import { Divider, TxRow } from '@/components/TxRow';
 import { AText } from '@/components/ui/AText';
 import { Chip, ChipRow, Segmented } from '@/components/ui/Controls';
@@ -63,6 +64,7 @@ export default function KasaScreen() {
   const marketError = useMarketSync((s) => s.error);
   const refreshMarket = useMarketSync((s) => s.refresh);
   const hidden = useAurum((s) => s.profile.hideBalances);
+  const profileName = useAurum((s) => s.profile.name);
   const openAdd = useUi((s) => s.openAdd);
   const openEditLot = useUi((s) => s.openEditLot);
   const openAccount = useUi((s) => s.openAccount);
@@ -261,6 +263,26 @@ export default function KasaScreen() {
 
           <View style={{ gap: SPACING.sm }}>
             <SectionTitle title="Hesaplarım" />
+
+            {activeAccounts.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 14, paddingRight: 16 }}
+              >
+                {activeAccounts.map((acc) => (
+                  <BankCardSleeve
+                    key={`sleeve-${acc.id}`}
+                    account={acc}
+                    balanceMinor={d.balances[acc.id] ?? 0}
+                    globalHidden={hidden}
+                    profileName={profileName}
+                    onOpenDetail={() => router.push({ pathname: '/hesap/[id]', params: { id: acc.id } })}
+                    onEdit={() => openAccount(acc.id)}
+                  />
+                ))}
+              </ScrollView>
+            ) : null}
 
           {activeAccounts.length === 0 ? (
             <EmptyCard title="Aktif hesap yok" text="Banka hesabı, nakit cüzdan veya kredi kartı ekleyerek başla.">

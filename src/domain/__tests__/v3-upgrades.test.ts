@@ -9,9 +9,16 @@ import {
   monthlyOutflowBreakdown,
   subcategoryBreakdown,
 } from '@/domain/engine';
-import { type CloudSnapshot, mergeCloudAndLocalData } from '@/domain/cloudSync';
+import {
+  type CloudSnapshot,
+  applyCloudSnapshotToLocal,
+  computeSyncFingerprint,
+  mapRemoteRowsToCloudSnapshot,
+  mergeCloudAndLocalData,
+} from '@/domain/cloudSync';
 import { todayISO } from '@/domain/dates';
 import { parseQrPayload } from '@/domain/qr';
+import { sha256Hex } from '@/domain/sha256';
 import { createAurumStore, extractAurumData } from '@/store/createAurumStore';
 import type { StateStorage } from 'zustand/middleware';
 
@@ -343,5 +350,75 @@ describe('Aurum v3 Upgrades', () => {
     });
     expect(parseQrPayload('  wxyz-9876 ')).toEqual({ code: 'WXYZ9876' });
     expect(parseQrPayload('geçersiz')).toBeNull();
+  });
+
+  it('sha256Hex Web Crypto ile birebir aynı SHA-256 özeti üretir', () => {
+    expect(sha256Hex('123456')).toBe('8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92');
+    expect(sha256Hex('')).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+  });
+
+  it('Account.cardColor ve Profile.vaultPinHash cloudSync ile korunur ve fingerprinti günceller', () => {
+    const store = createAurumStore(memoryStorage());
+    const baseData = extractAurumData(store.getState());
+    const fpBefore = computeSyncFingerprint(baseData);
+
+    const pinDigest = sha256Hex('246810');
+    store.getState().setVaultPinHash(pinDigest);
+    store.getState().updateAccount('acc_bank', {
+      cardColor: '#1E7A56',
+      bankName: 'Garanti BBVA',
+      holderName: 'Melih Koçan',
+      last4: '0806',
+      expiry: '08/29',
+      iban: 'TR640006200041200006290806',
+    });
+
+    const modified = extractAurumData(store.getState());
+    expect(computeSyncFingerprint(modified)).not.toBe(fpBefore);
+
+    const cloudSnap = mapRemoteRowsToCloudSnapshot({
+      profiles: [{ id: 'u1', display_name: 'Melih' }],
+      user_preferences: [{ user_id: 'u1', theme: 'dark', hide_balances: false, vault_pin_hash: pinDigest }],
+      accounts: [
+        {
+          id: 'uuid_acc_bank',
+          client_id: 'acc_bank',
+          name: 'Garanti BBVA',
+          kind: 'bank',
+          currency: 'TRY',
+          opening_balance_minor: 500_000,
+          card_color: '#1E7A56',
+          bank_name: 'Garanti BBVA',
+          holder_name: 'Melih Koçan',
+          last4: '0806',
+          expiry: '08/29',
+          iban: 'TR640006200041200006290806',
+          created_at: '2026-12-09T10:00:00Z',
+        },
+      ],
+      recurring_transactions: [],
+      transactions: [],
+      asset_lots: [],
+      debts: [],
+      debt_payments: [],
+      goals: [],
+      goal_contributions: [],
+      notes: [],
+      documents: [],
+      transaction_attachments: [],
+      watchlist_items: [],
+    });
+
+    expect(cloudSnap.vaultPinHash).toBe(pinDigest);
+    expect(cloudSnap.accounts[0]?.cardColor).toBe('#1E7A56');
+    expect(cloudSnap.accounts[0]?.bankName).toBe('Garanti BBVA');
+    expect(cloudSnap.accounts[0]?.last4).toBe('0806');
+
+    const applied = applyCloudSnapshotToLocal(baseData, cloudSnap);
+    expect(applied.profile.vaultPinHash).toBe(pinDigest);
+    expect(applied.accounts[0]?.cardColor).toBe('#1E7A56');
+    expect(applied.accounts[0]?.holderName).toBe('Melih Koçan');
+    expect(applied.accounts[0]?.expiry).toBe('08/29');
+    expect(applied.accounts[0]?.iban).toBe('TR640006200041200006290806');
   });
 });

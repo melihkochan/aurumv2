@@ -39,6 +39,7 @@ export interface Profile {
   name: string;
   hideBalances: boolean;
   theme: ThemePref;
+  vaultPinHash?: string;
   reminders?: ReminderPrefs;
   customSubcategories?: Record<string, string[]>;
 }
@@ -139,6 +140,7 @@ export interface AurumActions {
     },
   ) => void;
   setProfile: (patch: Partial<Profile>) => void;
+  setVaultPinHash: (hash?: string) => void;
 
   loadSample: () => void;
   resetAll: () => void;
@@ -640,6 +642,7 @@ export function createAurumStore(storage: StateStorage) {
             priceBuying: meta?.buying ?? {},
           }),
         setProfile: (patch) => set((s) => ({ profile: { ...s.profile, ...patch } })),
+        setVaultPinHash: (hash) => set((s) => ({ profile: { ...s.profile, vaultPinHash: hash } })),
 
         loadSample: () => {
           const keep = get().profile;

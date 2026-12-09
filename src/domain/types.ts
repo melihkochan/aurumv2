@@ -17,6 +17,18 @@ export interface Account {
   creditLimitMinor?: number;
   /** Kredi kartı aylık son ödeme günü (1-31) */
   paymentDueDay?: number;
+  /** Kart / hesap görsel vurgu rengi (ör. #1E7A56) */
+  cardColor?: string;
+  /** Banka veya kurum adı (ör. Garanti BBVA, Yapı Kredi, Papara) */
+  bankName?: string;
+  /** Kart veya hesap sahibi adı */
+  holderName?: string;
+  /** Kart son 4 hanesi */
+  last4?: string;
+  /** Son kullanma tarihi (AA/YY) */
+  expiry?: string;
+  /** Hesap IBAN bilgisi */
+  iban?: string;
   /** Arşivlenen hesaplar ana listede gizlenir ama net varlık ve geçmiş korunur. */
   archived?: boolean;
   createdAt: string;

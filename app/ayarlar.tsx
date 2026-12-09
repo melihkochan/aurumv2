@@ -7,15 +7,20 @@ import {
   EyeOff,
   FileDown,
   FolderLock,
+  Laptop,
+  LogOut,
   Moon,
   Pencil,
   QrCode,
+  RefreshCw,
+  Smartphone,
   Sparkles,
   Sun,
   User,
+  Users,
   X,
 } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Keyboard, Platform, Pressable, Switch, TextInput, View } from 'react-native';
 import { Divider } from '@/components/TxRow';
 import { AText } from '@/components/ui/AText';
@@ -23,6 +28,13 @@ import { DetailPageHeader } from '@/components/ui/PageHeader';
 import { Panel } from '@/components/ui/Panel';
 import { Screen, SectionTitle } from '@/components/ui/Screen';
 import { tap } from '@/lib/haptics';
+import {
+  type ActiveDevice,
+  fetchActiveDevices,
+  getMobileDeviceKey,
+  heartbeatMobileDevice,
+  revokeActiveDevice,
+} from '@/lib/supabase/devicesAndRooms';
 import { useAuth } from '@/store/useAuth';
 import { aurumStore, useAurum } from '@/store/useAurum';
 import { useUi } from '@/store/useUi';
@@ -42,6 +54,27 @@ export default function AyarlarScreen() {
 
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(profile.name);
+  const [devices, setDevices] = useState<ActiveDevice[]>([]);
+  const [currentDeviceKey, setCurrentDeviceKey] = useState('');
+
+  const loadDevices = useCallback(async () => {
+    if (!auth.user) {
+      setDevices([]);
+      return;
+    }
+    try {
+      const [key] = await Promise.all([getMobileDeviceKey(), heartbeatMobileDevice(auth.user.id)]);
+      setCurrentDeviceKey(key);
+      const list = await fetchActiveDevices(auth.user.id);
+      setDevices(list);
+    } catch {
+      // yoksay
+    }
+  }, [auth.user]);
+
+  useEffect(() => {
+    void loadDevices();
+  }, [loadDevices]);
 
   const cloudMeta = useMemo(() => {
     if (!auth.configured) {
@@ -474,6 +507,37 @@ export default function AyarlarScreen() {
             <Divider inset={0} />
           </View>
 
+          {/* Ortak Borç Odaları */}
+          <Pressable
+            onPress={() => {
+              tap();
+              router.push('/ortak-borclar' as never);
+            }}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 11,
+              paddingHorizontal: SPACING.base,
+              paddingVertical: 13.5,
+              opacity: pressed ? 0.76 : 1,
+            })}
+          >
+            <Users size={17} color={c.gold} strokeWidth={2} />
+            <View style={{ flex: 1, gap: 1 }}>
+              <AText weight="semibold" style={{ fontSize: 14.5 }}>
+                Ortak Borç & Taksitler
+              </AText>
+              <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                Davet koduyla paylaş · şifre ve üye izni yönet
+              </AText>
+            </View>
+            <ChevronRight size={15} color={c.muted} />
+          </Pressable>
+
+          <View style={{ paddingHorizontal: SPACING.base }}>
+            <Divider inset={0} />
+          </View>
+
           {/* PDF Rapor Oluştur */}
           <Pressable
             onPress={() => {
@@ -502,6 +566,91 @@ export default function AyarlarScreen() {
           </Pressable>
         </Panel>
       </View>
+
+      {auth.user ? (
+        <View style={{ gap: SPACING.sm }}>
+          <SectionTitle
+            title="Bağlı Cihazlar & Oturumlar"
+            right={
+              <Pressable onPress={() => void loadDevices()} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <RefreshCw size={12} color={c.gold} />
+                <AText weight="semibold" style={{ fontSize: 12, color: c.gold }}>
+                  Yenile
+                </AText>
+              </Pressable>
+            }
+          />
+          <Panel padding={SPACING.base} gap={SPACING.sm}>
+            {devices.length === 0 ? (
+              <AText muted style={{ fontSize: 12.5 }}>
+                Aktif cihaz listesi için Supabase SQL migration&apos;ını çalıştır.
+              </AText>
+            ) : (
+              devices.map((dev, idx) => {
+                const isCurrent = dev.deviceKey === currentDeviceKey;
+                return (
+                  <View key={dev.id}>
+                    {idx > 0 ? <Divider inset={0} /> : null}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, gap: 10 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                        <View
+                          style={{
+                            width: 32,
+                            height: 32,
+                            borderRadius: RADIUS.sm,
+                            backgroundColor: isCurrent ? c.goldSoft : c.surface2,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          {dev.platform === 'web' ? (
+                            <Laptop size={15} color={isCurrent ? c.gold : c.muted} />
+                          ) : (
+                            <Smartphone size={15} color={isCurrent ? c.gold : c.muted} />
+                          )}
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <AText weight="semibold" style={{ fontSize: 13 }} numberOfLines={1}>
+                            {dev.deviceLabel}
+                          </AText>
+                          <AText muted style={{ fontSize: 11 }}>
+                            {isCurrent ? 'Bu cihaz · Aktif' : dev.platform.toUpperCase()}
+                          </AText>
+                        </View>
+                      </View>
+                      {!isCurrent ? (
+                        <Pressable
+                          onPress={() => {
+                            if (!auth.user) return;
+                            void revokeActiveDevice(auth.user.id, dev.id).then(() => {
+                              showToast('Cihaz oturumu kapatıldı.');
+                              return loadDevices();
+                            });
+                          }}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            paddingHorizontal: 9,
+                            paddingVertical: 5,
+                            borderRadius: RADIUS.pill,
+                            backgroundColor: c.negSoft,
+                          }}
+                        >
+                          <LogOut size={12} color={c.neg} />
+                          <AText weight="bold" style={{ fontSize: 11, color: c.neg }}>
+                            Kapat
+                          </AText>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </Panel>
+        </View>
+      ) : null}
 
       {/* 3. Minimal Aurum Marka Alt Bilgisi */}
       <View style={{ alignItems: 'center', gap: 4, paddingVertical: SPACING.md }}>
