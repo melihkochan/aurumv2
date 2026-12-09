@@ -19,3 +19,33 @@ export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'education', name: 'Eğitim', kind: 'expense', icon: 'GraduationCap' },
   { id: 'other', name: 'Diğer', kind: 'expense', icon: 'Circle' },
 ];
+
+export const DEFAULT_SUBCATEGORIES: Record<string, readonly string[]> = {
+  bills: ['Elektrik', 'Su', 'Doğalgaz', 'İnternet', 'Telefon', 'Aidat'],
+  grocery: ['Ekmek', 'İçecek / Kola', 'Kahve & Çay', 'Meyve & Sebze', 'Et & Süt', 'Temizlik', 'Atıştırmalık'],
+  subscription: ['Netflix', 'Spotify', 'YouTube', 'iCloud / Apple', 'Yapay Zeka'],
+  transport: ['Toplu Taşıma', 'Taksi', 'Otopark', 'HGS / Köprü'],
+  dining: ['Kahve', 'Öğle Yemeği', 'Akşam Yemeği', 'Fast Food', 'Tatlı'],
+  health: ['Eczane', 'Doktor', 'Diş', 'Spor'],
+  shopping: ['Giyim', 'Elektronik', 'Ev Eşyası', 'Kişisel Bakım'],
+};
+
+/** Varsayılan + kullanıcının eklediği özel alt kategorileri tekrarsız döndürür. */
+export function getSubcategoriesForCategory(
+  categoryId: string,
+  customMap?: Record<string, string[]>,
+): string[] {
+  const defaults = DEFAULT_SUBCATEGORIES[categoryId] ?? [];
+  const custom = customMap?.[categoryId] ?? [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const label of [...defaults, ...custom]) {
+    const clean = label.trim();
+    if (!clean) continue;
+    const key = clean.toLocaleLowerCase('tr-TR');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+}

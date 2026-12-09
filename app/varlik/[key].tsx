@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronUp, Plus, Trash2, TrendingUp } from 'lucide-react-native';
+import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronUp, Pencil, Plus, Trash2, TrendingUp } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Divider } from '@/components/TxRow';
@@ -50,6 +50,7 @@ export default function AssetDetailScreen() {
   const priceSource = useAurum((s) => s.priceSource ?? 'sample');
   const hidden = useAurum((s) => s.profile.hideBalances);
   const openAdd = useUi((s) => s.openAdd);
+  const openEditLot = useUi((s) => s.openEditLot);
   const showToast = useUi((s) => s.showToast);
 
   const [filter, setFilter] = useState<AssetLotFilter>('all');
@@ -437,35 +438,50 @@ export default function AssetDetailScreen() {
 
                       <View style={{ height: 1, backgroundColor: c.border }} />
 
-                      {confirmDeleteId === lot.id ? (
-                        <View style={{ flexDirection: 'row', gap: 8 }}>
-                          <View style={{ flex: 1 }}>
-                            <SecondaryButton label="Vazgeç" small onPress={() => setConfirmDeleteId(null)} />
-                          </View>
-                          <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <View style={{ flex: 1 }}>
+                          <SecondaryButton
+                            label="Düzenle"
+                            small
+                            icon={<Pencil size={13} color={c.text} />}
+                            onPress={() => {
+                              tap();
+                              openEditLot(lot.id);
+                            }}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          {confirmDeleteId === lot.id ? (
+                            <View style={{ flexDirection: 'row', gap: 6 }}>
+                              <View style={{ flex: 1 }}>
+                                <SecondaryButton label="Vazgeç" small onPress={() => setConfirmDeleteId(null)} />
+                              </View>
+                              <View style={{ flex: 1 }}>
+                                <GoldButton
+                                  label="Sil"
+                                  variant="danger"
+                                  small
+                                  icon={<Trash2 size={13} color={c.neg} />}
+                                  onPress={() => {
+                                    aurumStore.getState().deleteLot(lot.id);
+                                    setConfirmDeleteId(null);
+                                    setExpandedLotId(null);
+                                    showToast('Lot silindi', 'info');
+                                  }}
+                                />
+                              </View>
+                            </View>
+                          ) : (
                             <GoldButton
-                              label="Sil"
+                              label="Lotu sil"
                               variant="danger"
                               small
-                              icon={<Trash2 size={13} color={c.neg} />}
-                              onPress={() => {
-                                aurumStore.getState().deleteLot(lot.id);
-                                setConfirmDeleteId(null);
-                                setExpandedLotId(null);
-                                showToast('Lot silindi', 'info');
-                              }}
+                              icon={<Trash2 size={14} color={c.neg} />}
+                              onPress={() => setConfirmDeleteId(lot.id)}
                             />
-                          </View>
+                          )}
                         </View>
-                      ) : (
-                        <GoldButton
-                          label="Lotu sil"
-                          variant="danger"
-                          small
-                          icon={<Trash2 size={14} color={c.neg} />}
-                          onPress={() => setConfirmDeleteId(lot.id)}
-                        />
-                      )}
+                      </View>
                     </View>
                   ) : null}
                 </View>

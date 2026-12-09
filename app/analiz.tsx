@@ -1,4 +1,4 @@
-import { BarChart3, FileDown, PieChart } from 'lucide-react-native';
+import { BarChart3, ChevronDown, ChevronUp, FileDown, PieChart } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Svg, { Line, Rect } from 'react-native-svg';
@@ -12,7 +12,7 @@ import { EmptyCard, ProgressBar } from '@/components/ui/Parts';
 import { Screen, SectionTitle } from '@/components/ui/Screen';
 import { TintIcon } from '@/components/ui/TintIcon';
 import { TR_MONTHS } from '@/domain/dates';
-import { cashflowHistory, categoryBreakdown } from '@/domain/engine';
+import { cashflowHistory, categoryBreakdown, subcategoryBreakdown } from '@/domain/engine';
 import { ASSETS } from '@/domain/market';
 import { formatMoney } from '@/domain/money';
 import { useAurum } from '@/store/useAurum';
@@ -31,6 +31,7 @@ export default function AnalizScreen() {
   const d = useDerived();
 
   const [period, setPeriod] = useState<'3' | '6' | '12'>('6');
+  const [expandedCatId, setExpandedCatId] = useState<string | null>(null);
   const monthsCount = Number(period);
   const history = useMemo(() => cashflowHistory(transactions, d.month, monthsCount), [transactions, d.month, monthsCount]);
   const [selectedIdx, setSelectedIdx] = useState<number>(5);
@@ -264,22 +265,63 @@ export default function AnalizScreen() {
           />
         ) : (
           <Panel gap={SPACING.md}>
-            {shares.map((s) => (
-              <View key={s.categoryId} style={{ gap: 7 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <TintIcon name={s.icon} colorKey={s.categoryId} box={32} size={14} radius={10} />
-                  <View style={{ flex: 1 }}>
-                    <AText weight="semibold" style={{ fontSize: 13.5 }}>
-                      {s.name}
-                    </AText>
-                  </View>
-                  <AText weight="semibold" tabular style={{ fontSize: 13 }}>
-                    %{Math.round(s.share * 100)} · {formatMoney(s.amountMinor, { decimals: false, hidden })}
-                  </AText>
+            {shares.map((s) => {
+              const expanded = expandedCatId === s.categoryId;
+              const subs = expanded ? subcategoryBreakdown(transactions, d.month, s.categoryId) : [];
+              return (
+                <View key={s.categoryId} style={{ gap: 7 }}>
+                  <Pressable
+                    onPress={() => setExpandedCatId(expanded ? null : s.categoryId)}
+                    style={({ pressed }) => ({ gap: 7, opacity: pressed ? 0.78 : 1 })}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <TintIcon name={s.icon} colorKey={s.categoryId} box={32} size={14} radius={10} />
+                      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <AText weight="semibold" style={{ fontSize: 13.5 }}>
+                          {s.name}
+                        </AText>
+                        {expanded ? (
+                          <ChevronUp size={14} color={c.muted} />
+                        ) : (
+                          <ChevronDown size={14} color={c.muted} />
+                        )}
+                      </View>
+                      <AText weight="semibold" tabular style={{ fontSize: 13 }}>
+                        %{Math.round(s.share * 100)} · {formatMoney(s.amountMinor, { decimals: false, hidden })}
+                      </AText>
+                    </View>
+                    <ProgressBar value={s.share} color={tintFor(s.categoryId)} height={5} />
+                  </Pressable>
+
+                  {expanded && subs.length > 0 ? (
+                    <View
+                      style={{
+                        gap: 8,
+                        marginTop: 2,
+                        padding: 10,
+                        borderRadius: RADIUS.sm,
+                        backgroundColor: c.surface2,
+                      }}
+                    >
+                      {subs.map((sub) => (
+                        <View key={sub.label} style={{ gap: 4 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                            <AText weight="medium" style={{ fontSize: 12.5, flex: 1 }} numberOfLines={1}>
+                              {sub.label}
+                              {sub.count > 1 ? ` (${sub.count}×)` : ''}
+                            </AText>
+                            <AText weight="semibold" tabular style={{ fontSize: 12 }}>
+                              %{Math.round(sub.share * 100)} · {formatMoney(sub.amountMinor, { decimals: false, hidden })}
+                            </AText>
+                          </View>
+                          <ProgressBar value={sub.share} color={c.gold} height={4} />
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
                 </View>
-                <ProgressBar value={s.share} color={tintFor(s.categoryId)} height={5} />
-              </View>
-            ))}
+              );
+            })}
           </Panel>
         )}
       </View>

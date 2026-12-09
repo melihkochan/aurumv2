@@ -51,10 +51,16 @@ export interface TransactionDeduction {
   amountMinor: number;
 }
 
+export interface TransactionLineItem {
+  id: string;
+  label: string;
+  amountMinor: number;
+}
+
 export interface Transaction {
   id: string;
   kind: TxKind;
-  /** Her zaman pozitif (kuruş / cent) — kesinti varsa hesaba yatan net */
+  /** Her zaman pozitif (kuruş / cent) — hesaba yatan / çıkan fiili tutar */
   amountMinor: number;
   grossMinor?: number;
   deductions?: TransactionDeduction[];
@@ -62,6 +68,10 @@ export interface Transaction {
   /** Sadece transfer */
   toAccountId?: string;
   categoryId?: string;
+  /** Fatura (İnternet, Su, Telefon) veya Market (Ekmek, Kola...) alt kalemi */
+  subcategory?: string;
+  /** Tek işlem içindeki ayrı ürün/kalem kırılımları */
+  lineItems?: TransactionLineItem[];
   note?: string;
   occurredOn: ISODate;
   status: TxStatus;
@@ -138,6 +148,8 @@ export interface Note {
 export type DebtUnit = 'TRY' | AssetKey;
 export type DebtDirection = 'owe' | 'owed';
 
+export type DebtPaymentSource = 'none' | 'account' | 'portfolio';
+
 export interface DebtPayment {
   id: string;
   /** Altın/Döviz ise adet/gram; TRY ise 1 */
@@ -148,6 +160,10 @@ export interface DebtPayment {
   totalPaidMinor: number;
   occurredOn: ISODate;
   fundingAccountId?: string;
+  /** Altın/Döviz borcunda portföyden mi yoksa hesaptan mı düşüldüğü */
+  paymentSource?: DebtPaymentSource;
+  /** Portföyden düşüldüğünde oluşturulan ilişkili AssetLot kimliği */
+  linkedLotId?: string;
   note?: string;
   createdAt: string;
 }
@@ -195,6 +211,22 @@ export interface VaultDocument {
   syncStatus: DocumentSyncStatus;
   uploadError?: string;
   uploadedAt: string;
+  updatedAt: string;
+}
+
+export type WatchMediaType = 'movie' | 'series';
+export type WatchStatus = 'planned' | 'watching' | 'watched';
+
+export interface WatchlistItem {
+  id: string;
+  title: string;
+  mediaType: WatchMediaType;
+  status: WatchStatus;
+  rating?: number;
+  year?: string;
+  posterUrl?: string;
+  note?: string;
+  createdAt: string;
   updatedAt: string;
 }
 

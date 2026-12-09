@@ -34,10 +34,10 @@ export function TxRow({
 
   const isTransfer = tx.kind === 'transfer';
   const icon = isTransfer ? 'Repeat' : (cat?.icon ?? (tx.kind === 'income' ? 'Banknote' : 'Circle'));
-  const title = tx.note || (isTransfer ? 'Transfer' : cat?.name) || (tx.kind === 'income' ? 'Gelir' : 'Gider');
+  const title = tx.note || tx.subcategory || (isTransfer ? 'Transfer' : cat?.name) || (tx.kind === 'income' ? 'Gelir' : 'Gider');
   const subtitle = isTransfer
     ? `${acc?.name ?? '—'} → ${toAcc?.name ?? '—'}`
-    : [cat?.name, acc?.name].filter(Boolean).join(' · ');
+    : [cat?.name, tx.subcategory, acc?.name].filter(Boolean).join(' · ');
   const planned = tx.status === 'planned';
   const dedCount = tx.deductions?.length ?? 0;
 

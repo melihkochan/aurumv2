@@ -25,12 +25,21 @@ const UNITS: ReadonlyArray<{ key: DebtUnit; label: string }> = [
   { key: 'eur', label: 'EUR' },
 ];
 
+function amountToInput(debtUnit: DebtUnit, totalAmount: number): string {
+  if (debtUnit === 'TRY') return (totalAmount / 100).toFixed(2).replace('.', ',');
+  return String(totalAmount).replace('.', ',');
+}
+
 export function DebtSheet() {
   const c = useColors();
   const visible = useUi((s) => s.sheet) === 'debt';
+  const editingDebtId = useUi((s) => s.editingDebtId);
   const close = useUi((s) => s.close);
   const showToast = useUi((s) => s.showToast);
   const prices = useAurum((s) => s.prices);
+  const debts = useAurum((s) => s.debts);
+
+  const editingDebt = editingDebtId ? debts.find((d) => d.id === editingDebtId) : undefined;
 
   const [direction, setDirection] = useState<DebtDirection>('owe');
   const [personName, setPersonName] = useState('');
@@ -42,14 +51,23 @@ export function DebtSheet() {
 
   useEffect(() => {
     if (!visible) return;
+    setError('');
+    if (editingDebt) {
+      setDirection(editingDebt.direction);
+      setPersonName(editingDebt.personName);
+      setUnit(editingDebt.unit);
+      setAmountInput(amountToInput(editingDebt.unit, editingDebt.totalAmount));
+      setDueOn(editingDebt.dueOn);
+      setNote(editingDebt.note ?? '');
+      return;
+    }
     setDirection('owe');
     setPersonName('');
     setUnit('quarterGold');
     setAmountInput('');
     setDueOn(undefined);
     setNote('');
-    setError('');
-  }, [visible]);
+  }, [visible, editingDebtId, editingDebt]);
 
   const qty = Number(amountInput.replace(',', '.')) || 0;
   const tryMinor = parseAmountToMinor(amountInput);
@@ -65,6 +83,21 @@ export function DebtSheet() {
     if (!personName.trim()) return setError('Kişi veya yer adı gir (ör. Abim).');
     const totalAmount = unit === 'TRY' ? tryMinor : qty;
     if (totalAmount <= 0) return setError('Miktar veya tutar gir.');
+
+    if (editingDebt) {
+      aurumStore.getState().updateDebt(editingDebt.id, {
+        direction,
+        personName: personName.trim(),
+        unit,
+        totalAmount,
+        dueOn,
+        note: note.trim() || undefined,
+      });
+      Keyboard.dismiss();
+      success();
+      showToast('Borç kaydı güncellendi');
+      return close();
+    }
 
     aurumStore.getState().addDebt({
       direction,
@@ -87,12 +120,12 @@ export function DebtSheet() {
           {error}
         </AText>
       ) : null}
-      <GoldButton label="Kaydet" onPress={submit} />
+      <GoldButton label={editingDebt ? 'Değişiklikleri kaydet' : 'Kaydet'} onPress={submit} />
     </>
   );
 
   return (
-    <Sheet visible={visible} title="Yeni borç / alacak" onClose={close} footer={footer}>
+    <Sheet visible={visible} title={editingDebt ? 'Borç / alacak düzenle' : 'Yeni borç / alacak'} onClose={close} footer={footer}>
       <Segmented
         options={[
           { key: 'owe', label: 'Borcum' },

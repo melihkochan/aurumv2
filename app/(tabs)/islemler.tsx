@@ -1,4 +1,5 @@
-import { ChevronLeft, ChevronRight, Plus, Search } from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { ChevronLeft, ChevronRight, Coins, HandCoins, Plus, Search } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { Pressable, Switch, View } from 'react-native';
 import { Divider, TxRow } from '@/components/TxRow';
@@ -11,19 +12,35 @@ import { EmptyCard, GoldButton, IconButton, SecondaryButton } from '@/components
 import { Screen } from '@/components/ui/Screen';
 import { TintIcon } from '@/components/ui/TintIcon';
 import { addMonthsKey, dayLabelTR, formatMonthTR, monthKey, todayISO } from '@/domain/dates';
-import { monthlyCashflow, nextOccurrence } from '@/domain/engine';
-import type { Recurring, Transaction } from '@/domain/types';
+import { lotTotalMinor, monthlyCashflow, monthlyOutflowBreakdown, nextOccurrence } from '@/domain/engine';
+import { ASSETS } from '@/domain/market';
+import { formatMoney, formatQuantity } from '@/domain/money';
+import type { AssetLot, DebtPayment, DebtRecord, Recurring, Transaction } from '@/domain/types';
 import { aurumStore, useAurum } from '@/store/useAurum';
 import { useUi } from '@/store/useUi';
 import { useColors } from '@/theme/colors';
+import { RADIUS } from '@/theme/radius';
 import { SPACING } from '@/theme/spacing';
 
 type View_ = 'list' | 'recurring';
-type FilterKind = 'all' | 'income' | 'expense' | 'transfer' | 'attached';
+type FilterKind = 'all' | 'income' | 'expense' | 'transfer' | 'attached' | 'gold_debt';
 const PAGE_SIZE = 25;
+
+type TimelineEntry =
+  | { kind: 'tx'; id: string; occurredOn: string; sortKey: string; tx: Transaction }
+  | { kind: 'lot'; id: string; occurredOn: string; sortKey: string; lot: AssetLot }
+  | {
+      kind: 'debt_payment';
+      id: string;
+      occurredOn: string;
+      sortKey: string;
+      debt: DebtRecord;
+      payment: DebtPayment;
+    };
 
 export default function IslemlerScreen() {
   const c = useColors();
+  const router = useRouter();
   const today = todayISO();
   const [view, setView] = useState<View_>('list');
   const [month, setMonth] = useState(monthKey(today));
@@ -34,10 +51,14 @@ export default function IslemlerScreen() {
   const transactions = useAurum((s) => s.transactions);
   const categories = useAurum((s) => s.categories);
   const accounts = useAurum((s) => s.accounts);
+  const lots = useAurum((s) => s.lots);
+  const debts = useAurum((s) => s.debts);
   const recurring = useAurum((s) => s.recurring);
   const documents = useAurum((s) => s.documents);
+  const hidden = useAurum((s) => s.profile.hideBalances);
   const openAdd = useUi((s) => s.openAdd);
   const openTxDetail = useUi((s) => s.openTxDetail);
+  const setKasaTabIntent = useUi((s) => s.setKasaTabIntent);
 
   const docCountByTx = useMemo(() => {
     const map = new Map<string, number>();
@@ -47,39 +68,100 @@ export default function IslemlerScreen() {
     return map;
   }, [documents]);
 
-  const monthTxs = useMemo(() => {
+  const monthEntries = useMemo(() => {
     const q = query.trim().toLocaleLowerCase('tr-TR');
-    return transactions
-      .filter((t) => {
-        if (monthKey(t.occurredOn) !== month) return false;
-        if (filter === 'income' && t.kind !== 'income') return false;
-        if (filter === 'expense' && t.kind !== 'expense') return false;
-        if (filter === 'transfer' && t.kind !== 'transfer') return false;
-        if (filter === 'attached' && (docCountByTx.get(t.id) ?? 0) === 0) return false;
-        if (!q) return true;
-        const cat = categories.find((x) => x.id === t.categoryId)?.name ?? '';
-        const acc = accounts.find((a) => a.id === t.accountId)?.name ?? '';
-        return (
-          (t.note ?? '').toLocaleLowerCase('tr-TR').includes(q) ||
-          cat.toLocaleLowerCase('tr-TR').includes(q) ||
-          acc.toLocaleLowerCase('tr-TR').includes(q)
-        );
-      })
-      .sort((a, b) =>
-        a.occurredOn === b.occurredOn ? b.createdAt.localeCompare(a.createdAt) : b.occurredOn.localeCompare(a.occurredOn),
-      );
-  }, [transactions, month, query, filter, categories, accounts, docCountByTx]);
+    const items: TimelineEntry[] = [];
+
+    if (filter !== 'gold_debt') {
+      for (const t of transactions) {
+        if (monthKey(t.occurredOn) !== month) continue;
+        if (filter === 'income' && t.kind !== 'income') continue;
+        if (filter === 'expense' && t.kind !== 'expense') continue;
+        if (filter === 'transfer' && t.kind !== 'transfer') continue;
+        if (filter === 'attached' && (docCountByTx.get(t.id) ?? 0) === 0) continue;
+        if (q) {
+          const cat = categories.find((x) => x.id === t.categoryId)?.name ?? '';
+          const acc = accounts.find((a) => a.id === t.accountId)?.name ?? '';
+          const sub = t.subcategory ?? '';
+          const lineMatch = (t.lineItems ?? []).some((li) => li.label.toLocaleLowerCase('tr-TR').includes(q));
+          const hit =
+            (t.note ?? '').toLocaleLowerCase('tr-TR').includes(q) ||
+            cat.toLocaleLowerCase('tr-TR').includes(q) ||
+            sub.toLocaleLowerCase('tr-TR').includes(q) ||
+            acc.toLocaleLowerCase('tr-TR').includes(q) ||
+            lineMatch;
+          if (!hit) continue;
+        }
+        items.push({ kind: 'tx', id: t.id, occurredOn: t.occurredOn, sortKey: t.createdAt, tx: t });
+      }
+    }
+
+    if (filter === 'all' || filter === 'gold_debt') {
+      for (const lot of lots) {
+        if (monthKey(lot.occurredOn) !== month) continue;
+        const meta = ASSETS[lot.assetKey];
+        if (q) {
+          const acc = lot.fundingAccountId ? accounts.find((a) => a.id === lot.fundingAccountId)?.name ?? '' : '';
+          const hit =
+            meta.name.toLocaleLowerCase('tr-TR').includes(q) ||
+            (lot.note ?? '').toLocaleLowerCase('tr-TR').includes(q) ||
+            acc.toLocaleLowerCase('tr-TR').includes(q) ||
+            'altın döviz portföy'.includes(q);
+          if (!hit) continue;
+        }
+        items.push({ kind: 'lot', id: `lot-${lot.id}`, occurredOn: lot.occurredOn, sortKey: lot.occurredOn, lot });
+      }
+
+      for (const debt of debts) {
+        const meta = debt.unit !== 'TRY' ? ASSETS[debt.unit] : undefined;
+        for (const p of debt.payments) {
+          if (monthKey(p.occurredOn) !== month) continue;
+          if (q) {
+            const acc = p.fundingAccountId ? accounts.find((a) => a.id === p.fundingAccountId)?.name ?? '' : '';
+            const hit =
+              debt.personName.toLocaleLowerCase('tr-TR').includes(q) ||
+              (p.note ?? '').toLocaleLowerCase('tr-TR').includes(q) ||
+              (meta?.name ?? 'TL').toLocaleLowerCase('tr-TR').includes(q) ||
+              acc.toLocaleLowerCase('tr-TR').includes(q) ||
+              'borç ödeme tahsilat'.includes(q);
+            if (!hit) continue;
+          }
+          items.push({
+            kind: 'debt_payment',
+            id: `dp-${debt.id}-${p.id}`,
+            occurredOn: p.occurredOn,
+            sortKey: p.occurredOn,
+            debt,
+            payment: p,
+          });
+        }
+      }
+    }
+
+    return items.sort((a, b) =>
+      a.occurredOn === b.occurredOn ? b.sortKey.localeCompare(a.sortKey) : b.occurredOn.localeCompare(a.occurredOn),
+    );
+  }, [transactions, lots, debts, month, query, filter, categories, accounts, docCountByTx]);
 
   const cf = useMemo(() => monthlyCashflow(transactions, month), [transactions, month]);
+  const outflow = useMemo(
+    () => monthlyOutflowBreakdown(transactions, debts, lots, month),
+    [transactions, debts, lots, month],
+  );
+  const showOutflowStrip =
+    outflow.assetBuyMinor > 0 ||
+    outflow.assetSellMinor > 0 ||
+    outflow.debtPaidTotalMinor > 0 ||
+    outflow.debtCollectedMinor > 0;
 
-  const visibleTxs = monthTxs.slice(0, limit);
-  const hasMore = monthTxs.length > limit;
+  const visibleEntries = monthEntries.slice(0, limit);
+  const hasMore = monthEntries.length > limit;
 
   const groups = useMemo(() => {
-    const map = new Map<string, Transaction[]>();
-    for (const t of visibleTxs) map.set(t.occurredOn, [...(map.get(t.occurredOn) ?? []), t]);
+    const map = new Map<string, TimelineEntry[]>();
+    for (const item of visibleEntries) map.set(item.occurredOn, [...(map.get(item.occurredOn) ?? []), item]);
     return [...map.entries()];
-  }, [visibleTxs]);
+  }, [visibleEntries]);
 
   const isCurrent = month === monthKey(today);
 
@@ -90,7 +172,7 @@ export default function IslemlerScreen() {
           title="İşlemler"
           subtitle={
             view === 'list'
-              ? `${formatMonthTR(month)} · ${monthTxs.length} kayıt`
+              ? `${formatMonthTR(month)} · ${monthEntries.length} kayıt`
               : `${recurring.length} tekrarlayan plan`
           }
           right={
@@ -154,13 +236,75 @@ export default function IslemlerScreen() {
                 <Money minor={cf.netMinor} tone="auto" signed weight="bold" size={15} decimals={false} />
               </View>
             </View>
+            {showOutflowStrip ? (
+              <View
+                style={{
+                  gap: 6,
+                  paddingTop: SPACING.sm,
+                  borderTopWidth: 1,
+                  borderTopColor: c.border,
+                }}
+              >
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm }}>
+                  {outflow.assetBuyMinor > 0 ? (
+                    <View
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                        borderRadius: RADIUS.sm,
+                        backgroundColor: c.surface2,
+                      }}
+                    >
+                      <AText weight="semibold" style={{ fontSize: 11.5, color: c.gold }}>
+                        Altın / Döviz alım: {formatMoney(outflow.assetBuyMinor, { decimals: false, hidden })}
+                      </AText>
+                    </View>
+                  ) : null}
+                  {outflow.debtPaidTotalMinor > 0 ? (
+                    <View
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                        borderRadius: RADIUS.sm,
+                        backgroundColor: c.surface2,
+                      }}
+                    >
+                      <AText weight="semibold" style={{ fontSize: 11.5, color: c.warning }}>
+                        Borç ödemesi: {formatMoney(outflow.debtPaidTotalMinor, { decimals: false, hidden })}
+                      </AText>
+                    </View>
+                  ) : null}
+                  {outflow.debtCollectedMinor > 0 ? (
+                    <View
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                        borderRadius: RADIUS.sm,
+                        backgroundColor: c.surface2,
+                      }}
+                    >
+                      <AText weight="semibold" style={{ fontSize: 11.5, color: c.pos }}>
+                        Tahsilat: +{formatMoney(outflow.debtCollectedMinor, { decimals: false, hidden })}
+                      </AText>
+                    </View>
+                  ) : null}
+                </View>
+                <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                  Toplam nakit çıkışı (Gider + Alım + Nakit borç):{' '}
+                  {formatMoney(outflow.totalCashOutMinor, { decimals: false, hidden })}
+                  {outflow.debtPaidPortfolioMinor > 0
+                    ? ` · Portföyden ödenen (${formatMoney(outflow.debtPaidPortfolioMinor, { decimals: false, hidden })}) nakitten çift düşülmez`
+                    : ''}
+                </AText>
+              </View>
+            ) : null}
           </Panel>
 
           {/* Arama & Filtre */}
           <Field
             value={query}
             onChangeText={setQuery}
-            placeholder="İşlem, kategori veya hesap ara…"
+            placeholder="İşlem, alt kalem, borç veya hesap ara…"
             leftIcon={<Search size={16} color={c.muted} />}
           />
 
@@ -170,6 +314,7 @@ export default function IslemlerScreen() {
                 { key: 'all', label: 'Tümü' },
                 { key: 'income', label: 'Gelir' },
                 { key: 'expense', label: 'Gider' },
+                { key: 'gold_debt', label: 'Borç & Altın' },
                 { key: 'transfer', label: 'Transfer' },
                 { key: 'attached', label: 'Belgeli' },
               ] as const
@@ -197,21 +342,131 @@ export default function IslemlerScreen() {
                     {dayLabelTR(day, today)}
                   </AText>
                   <Panel padding={4}>
-                    {list.map((t, i) => (
-                      <View key={t.id} style={{ paddingHorizontal: SPACING.md }}>
+                    {list.map((entry, i) => (
+                      <View key={entry.id} style={{ paddingHorizontal: SPACING.md }}>
                         {i > 0 ? <Divider /> : null}
-                        <Pressable
-                          onPress={() => openTxDetail(t.id)}
-                          style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}
-                        >
-                          <TxRow
-                            tx={t}
-                            categories={categories}
-                            accounts={accounts}
-                            today={today}
-                            attachmentCount={docCountByTx.get(t.id) ?? 0}
-                          />
-                        </Pressable>
+                        {entry.kind === 'tx' ? (
+                          <Pressable
+                            onPress={() => openTxDetail(entry.tx.id)}
+                            style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}
+                          >
+                            <TxRow
+                              tx={entry.tx}
+                              categories={categories}
+                              accounts={accounts}
+                              today={today}
+                              attachmentCount={docCountByTx.get(entry.tx.id) ?? 0}
+                            />
+                          </Pressable>
+                        ) : entry.kind === 'lot' ? (
+                          <Pressable
+                            onPress={() =>
+                              router.push({ pathname: '/varlik/[key]', params: { key: entry.lot.assetKey } })
+                            }
+                            style={({ pressed }) => ({
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 12,
+                              paddingVertical: 11,
+                              opacity: pressed ? 0.72 : 1,
+                            })}
+                          >
+                            <View
+                              style={{
+                                width: 38,
+                                height: 38,
+                                borderRadius: 12,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                backgroundColor: c.goldSoft,
+                              }}
+                            >
+                              <Coins size={16} color={c.gold} />
+                            </View>
+                            <View style={{ flex: 1, gap: 2 }}>
+                              <AText weight="semibold" numberOfLines={1} style={{ fontSize: 14 }}>
+                                {ASSETS[entry.lot.assetKey].name} · {entry.lot.side === 'buy' ? 'Alış' : 'Satış'}
+                              </AText>
+                              <AText weight="medium" muted numberOfLines={1} style={{ fontSize: 12 }}>
+                                {formatQuantity(entry.lot.quantity)} {ASSETS[entry.lot.assetKey].unit}
+                                {entry.lot.fundingAccountId
+                                  ? ` · ${accounts.find((a) => a.id === entry.lot.fundingAccountId)?.name ?? 'Hesap'}`
+                                  : ''}
+                                {entry.lot.note ? ` · ${entry.lot.note}` : ''}
+                              </AText>
+                            </View>
+                            <Money
+                              minor={
+                                entry.lot.side === 'buy'
+                                  ? -lotTotalMinor(entry.lot)
+                                  : lotTotalMinor(entry.lot)
+                              }
+                              tone={entry.lot.side === 'buy' ? 'neg' : 'pos'}
+                              signed
+                              weight="bold"
+                              size={14}
+                              decimals={false}
+                            />
+                          </Pressable>
+                        ) : (
+                          <Pressable
+                            onPress={() => {
+                              setKasaTabIntent('debts');
+                              router.push('/kasa?tab=debts');
+                            }}
+                            style={({ pressed }) => ({
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 12,
+                              paddingVertical: 11,
+                              opacity: pressed ? 0.72 : 1,
+                            })}
+                          >
+                            <View
+                              style={{
+                                width: 38,
+                                height: 38,
+                                borderRadius: 12,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                backgroundColor: entry.debt.direction === 'owe' ? c.negSoft : c.posSoft,
+                              }}
+                            >
+                              <HandCoins
+                                size={16}
+                                color={entry.debt.direction === 'owe' ? c.neg : c.pos}
+                              />
+                            </View>
+                            <View style={{ flex: 1, gap: 2 }}>
+                              <AText weight="semibold" numberOfLines={1} style={{ fontSize: 14 }}>
+                                {entry.debt.personName} · {entry.debt.direction === 'owe' ? 'Borç ödemesi' : 'Tahsilat'}
+                              </AText>
+                              <AText weight="medium" muted numberOfLines={1} style={{ fontSize: 12 }}>
+                                {entry.debt.unit === 'TRY'
+                                  ? 'TL'
+                                  : `${formatQuantity(entry.payment.quantity)} ${ASSETS[entry.debt.unit].unit}`}
+                                {entry.payment.paymentSource === 'portfolio'
+                                  ? ' · Portföyden düşüldü'
+                                  : entry.payment.fundingAccountId
+                                    ? ` · ${accounts.find((a) => a.id === entry.payment.fundingAccountId)?.name ?? 'Hesap'}`
+                                    : ''}
+                                {entry.payment.note ? ` · ${entry.payment.note}` : ''}
+                              </AText>
+                            </View>
+                            <Money
+                              minor={
+                                entry.debt.direction === 'owe'
+                                  ? -entry.payment.totalPaidMinor
+                                  : entry.payment.totalPaidMinor
+                              }
+                              tone={entry.debt.direction === 'owe' ? 'neg' : 'pos'}
+                              signed
+                              weight="bold"
+                              size={14}
+                              decimals={false}
+                            />
+                          </Pressable>
+                        )}
                       </View>
                     ))}
                   </Panel>
@@ -219,7 +474,7 @@ export default function IslemlerScreen() {
               ))}
               {hasMore ? (
                 <SecondaryButton
-                  label={`Daha fazla göster (${monthTxs.length - visibleTxs.length} kalan)`}
+                  label={`Daha fazla göster (${monthEntries.length - visibleEntries.length} kalan)`}
                   small
                   onPress={() => setLimit((n) => n + PAGE_SIZE)}
                 />

@@ -1,0 +1,216 @@
+import { describe, expect, it } from 'vitest';
+import {
+  accountBalances,
+  computeGrossFromNet,
+  computeHoldings,
+  monthlyOutflowBreakdown,
+  subcategoryBreakdown,
+} from '@/domain/engine';
+import { type CloudSnapshot, mergeCloudAndLocalData } from '@/domain/cloudSync';
+import { todayISO } from '@/domain/dates';
+import { createAurumStore, extractAurumData } from '@/store/createAurumStore';
+import type { StateStorage } from 'zustand/middleware';
+
+function memoryStorage(): StateStorage {
+  const m = new Map<string, string>();
+  return {
+    getItem: (k) => m.get(k) ?? null,
+    setItem: (k, v) => {
+      m.set(k, v);
+    },
+    removeItem: (k) => {
+      m.delete(k);
+    },
+  };
+}
+
+describe('Aurum v3 Upgrades', () => {
+  it('net maaşı koruyup icra/SGK kesintilerini brüt hesaplamak için kullanır', () => {
+    const res = computeGrossFromNet(3_176_400, [
+      { id: 'd1', label: 'İcra Kesintisi', amountMinor: 500_000 },
+      { id: 'd2', label: 'BES', amountMinor: 120_000 },
+    ]);
+    expect(res.totalDeductionsMinor).toBe(620_000);
+    expect(res.grossMinor).toBe(3_796_400);
+  });
+
+  it('alt kategori ve market fişi satırlarını analizde doğru kırar', () => {
+    const month = todayISO().slice(0, 7);
+    const items = subcategoryBreakdown(
+      [
+        {
+          id: 'tx_1',
+          kind: 'expense',
+          amountMinor: 15_000,
+          accountId: 'acc_bank',
+          categoryId: 'market',
+          subcategory: 'Genel Market',
+          lineItems: [
+            { id: 'li_1', label: 'Ekmek', amountMinor: 6_000 },
+            { id: 'li_2', label: 'Kola', amountMinor: 5_500 },
+          ],
+          occurredOn: `${month}-10`,
+          status: 'done',
+          createdAt: '2026-12-10T10:00:00Z',
+        },
+        {
+          id: 'tx_2',
+          kind: 'expense',
+          amountMinor: 45_000,
+          accountId: 'acc_bank',
+          categoryId: 'bill',
+          subcategory: 'İnternet',
+          occurredOn: `${month}-11`,
+          status: 'done',
+          createdAt: '2026-12-11T10:00:00Z',
+        },
+      ],
+      month,
+      'market',
+    );
+    expect(items.find((x) => x.label === 'Ekmek')?.amountMinor).toBe(6_000);
+    expect(items.find((x) => x.label === 'Kola')?.amountMinor).toBe(5_500);
+    expect(items.find((x) => x.label === 'Genel Market')?.amountMinor).toBe(3_500);
+  });
+
+  it('altın borcu portföyden ödendiğinde portföyü düşer, bankayı çift düşmez', () => {
+    const store = createAurumStore(memoryStorage());
+    const today = todayISO();
+    const month = today.slice(0, 7);
+
+    store.getState().addTransaction({
+      kind: 'income',
+      amountMinor: 5_000_000,
+      accountId: 'acc_bank',
+      categoryId: 'salary',
+      occurredOn: today,
+    });
+
+    // Kullanıcı bankadan 2 adet çeyrek altın alır
+    store.getState().addLot({
+      assetKey: 'quarterGold',
+      side: 'buy',
+      quantity: 2,
+      unitPriceMinor: 900_000,
+      occurredOn: today,
+      fundingAccountId: 'acc_bank',
+    });
+
+    const debt = store.getState().addDebt({
+      direction: 'owe',
+      personName: 'Abim',
+      unit: 'quarterGold',
+      totalAmount: 4,
+    });
+
+    // Abiye 2 adet altını portföyden öder (bankadan tekrar düşülmemeli)
+    store.getState().addDebtPayment(debt.id, {
+      quantity: 2,
+      unitPriceMinor: 950_000,
+      occurredOn: today,
+      paymentSource: 'portfolio',
+      note: 'Portföyden teslim',
+    });
+
+    const stateAfterPay = store.getState();
+    const qHold = computeHoldings(stateAfterPay.lots).find((h) => h.assetKey === 'quarterGold');
+    expect(qHold?.quantity ?? 0).toBe(0); // 2 alım - 2 teslim = 0 adet (kapanmış)
+    expect(stateAfterPay.lots).toHaveLength(2);
+
+    const bal = accountBalances(
+      stateAfterPay.accounts,
+      stateAfterPay.transactions,
+      stateAfterPay.lots,
+      stateAfterPay.debts,
+    );
+    // 50.000 TL maaş - 18.000 TL altın alımı = 32.000 TL (portföy borç ödemesi tekrar düşmez)
+    expect(bal.acc_bank).toBe(5_000_000 - 1_800_000);
+
+    const outflow = monthlyOutflowBreakdown(
+      stateAfterPay.transactions,
+      stateAfterPay.debts,
+      stateAfterPay.lots,
+      month,
+    );
+    expect(outflow.assetBuyMinor).toBe(1_800_000);
+    expect(outflow.debtPaidPortfolioMinor).toBe(1_900_000);
+    expect(outflow.totalCashOutMinor).toBe(1_800_000);
+
+    // Ödemeyi güncellersek bağlı lot da güncellenir
+    const paymentId = stateAfterPay.debts[0]!.payments[0]!.id;
+    store.getState().updateDebtPayment(debt.id, paymentId, { quantity: 1 });
+    expect(computeHoldings(store.getState().lots).find((h) => h.assetKey === 'quarterGold')?.quantity).toBe(1);
+
+    // Ödemeyi silersek bağlı lot da temizlenir
+    store.getState().deleteDebtPayment(debt.id, paymentId);
+    expect(store.getState().lots).toHaveLength(1);
+    expect(computeHoldings(store.getState().lots).find((h) => h.assetKey === 'quarterGold')?.quantity).toBe(2);
+  });
+
+  it('lot, borç, hedef düzenleme ve Film/Dizi listesi CRUD + bulut birleştirme çalışır', () => {
+    const store = createAurumStore(memoryStorage());
+    const today = todayISO();
+
+    const lot = store.getState().addLot({
+      assetKey: 'usd',
+      side: 'buy',
+      quantity: 100,
+      unitPriceMinor: 3_400,
+      occurredOn: today,
+    });
+    store.getState().updateLot(lot.id, { quantity: 150, note: 'Güncellendi' });
+    expect(store.getState().lots[0]!.quantity).toBe(150);
+
+    const debt = store.getState().addDebt({
+      direction: 'owed',
+      personName: 'Ali',
+      unit: 'TRY',
+      totalAmount: 100_000,
+    });
+    store.getState().updateDebt(debt.id, { totalAmount: 250_000 });
+    expect(store.getState().debts[0]!.totalAmount).toBe(250_000);
+
+    const goal = store.getState().addGoal({
+      title: 'Tatil',
+      icon: 'Plane',
+      targetMinor: 1_000_000,
+      savedMinor: 200_000,
+    });
+    store.getState().updateGoal(goal.id, { targetMinor: 1_500_000 });
+    expect(store.getState().goals[0]!.targetMinor).toBe(1_500_000);
+
+    store.getState().addCustomSubcategory('market', 'Atıştırmalık');
+    const watch = store.getState().addWatchItem({
+      title: 'Severance',
+      mediaType: 'series',
+      status: 'watching',
+      rating: 5,
+      year: '2022',
+    });
+    store.getState().updateWatchItem(watch.id, { status: 'watched' });
+    expect(store.getState().watchlist[0]!.status).toBe('watched');
+
+    const localData = extractAurumData(store.getState());
+    const emptyCloud: CloudSnapshot = {
+      hasData: true,
+      customSubcategories: { bill: ['Aidat'] },
+      accounts: [],
+      transactions: [],
+      lots: [],
+      recurring: [],
+      goals: [],
+      goalContributions: [],
+      notes: [],
+      debts: [],
+      documents: [],
+      watchlist: [],
+    };
+    const merged = mergeCloudAndLocalData(localData, emptyCloud);
+    expect(merged.watchlist).toHaveLength(1);
+    expect(merged.profile.customSubcategories?.market).toContain('Atıştırmalık');
+    expect(merged.profile.customSubcategories?.bill).toContain('Aidat');
+
+    store.getState().deleteWatchItem(watch.id);
+    expect(store.getState().watchlist).toHaveLength(0);
+  });
+});

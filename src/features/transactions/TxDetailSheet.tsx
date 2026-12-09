@@ -1,4 +1,4 @@
-import { FilePlus2, FileText, Paperclip, Plus, Trash2 } from 'lucide-react-native';
+import { FilePlus2, FileText, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { DocumentCard } from '@/components/documents/DocumentCard';
@@ -10,7 +10,7 @@ import { GoldButton, ProgressBar, SecondaryButton } from '@/components/ui/Parts'
 import { Sheet } from '@/components/ui/Sheet';
 import { TintIcon } from '@/components/ui/TintIcon';
 import { formatDateTR, formatMonthTR, monthKey, todayISO } from '@/domain/dates';
-import { computeNetFromDeductions } from '@/domain/engine';
+import { computeGrossFromNet } from '@/domain/engine';
 import { formatMoney, parseAmountToMinor } from '@/domain/money';
 import type { TransactionDeduction } from '@/domain/types';
 import { success, tap } from '@/lib/haptics';
@@ -21,13 +21,14 @@ import { useColors } from '@/theme/colors';
 import { RADIUS } from '@/theme/radius';
 import { SPACING } from '@/theme/spacing';
 
-const DEDUCTION_PRESETS = ['İcra kesintisi', 'BES', 'Avans', 'Vergi / SGK'] as const;
+const DEDUCTION_PRESETS = ['İcra kesintisi', 'SGK / Vergi', 'BES', 'Avans'] as const;
 
 export function TxDetailSheet() {
   const c = useColors();
   const visible = useUi((s) => s.sheet) === 'tx-detail';
   const txId = useUi((s) => s.selectedTxId);
   const close = useUi((s) => s.close);
+  const openEditTx = useUi((s) => s.openEditTx);
   const openDocumentUpload = useUi((s) => s.openDocumentUpload);
   const openDocumentPreview = useUi((s) => s.openDocumentPreview);
 
@@ -68,8 +69,8 @@ export function TxDetailSheet() {
   const today = todayISO();
 
   const deductions = tx.deductions ?? [];
-  const grossMinor = tx.grossMinor ?? tx.amountMinor + deductions.reduce((s, d) => s + d.amountMinor, 0);
-  const { totalDeductionsMinor, netMinor } = computeNetFromDeductions(grossMinor, deductions);
+  const netMinor = tx.amountMinor;
+  const { totalDeductionsMinor, grossMinor } = computeGrossFromNet(netMinor, deductions);
 
   const handleAddDeduction = () => {
     const amountMinor = parseAmountToMinor(dedAmount);
@@ -78,7 +79,7 @@ export function TxDetailSheet() {
       ...deductions,
       { id: uid('ded'), label: dedLabel.trim() || 'Kesinti', amountMinor },
     ];
-    aurumStore.getState().updateTransactionDeductions(tx.id, grossMinor, next);
+    aurumStore.getState().updateTransactionDeductions(tx.id, netMinor, next);
     success();
     setDedAmount('');
     setAddOpen(false);
@@ -87,7 +88,7 @@ export function TxDetailSheet() {
   const handleRemoveDeduction = (dedId: string) => {
     tap();
     const next = deductions.filter((d) => d.id !== dedId);
-    aurumStore.getState().updateTransactionDeductions(tx.id, grossMinor, next);
+    aurumStore.getState().updateTransactionDeductions(tx.id, netMinor, next);
   };
 
   const handleOpenSalarySlipUpload = () => {
@@ -109,7 +110,7 @@ export function TxDetailSheet() {
   };
 
   return (
-    <Sheet visible={visible} title={tx.note || cat?.name || 'İşlem detayı'} onClose={close}>
+    <Sheet visible={visible} title={tx.note || tx.subcategory || cat?.name || 'İşlem detayı'} onClose={close}>
       {/* Hero Özet */}
       <Panel gap={SPACING.md}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md }}>
@@ -120,23 +121,80 @@ export function TxDetailSheet() {
             size={19}
           />
           <View style={{ flex: 1, gap: 2 }}>
-            <AText weight="bold" style={{ fontSize: 16 }}>
-              {tx.note || cat?.name || (isIncome ? 'Gelir' : isTransfer ? 'Transfer' : 'Gider')}
-            </AText>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <AText weight="bold" style={{ fontSize: 16 }}>
+                {tx.note || tx.subcategory || cat?.name || (isIncome ? 'Gelir' : isTransfer ? 'Transfer' : 'Gider')}
+              </AText>
+              {tx.subcategory ? (
+                <View
+                  style={{
+                    paddingHorizontal: 8,
+                    paddingVertical: 2,
+                    borderRadius: RADIUS.pill,
+                    backgroundColor: c.goldSoft,
+                    borderWidth: 1,
+                    borderColor: c.goldBorder,
+                  }}
+                >
+                  <AText weight="semibold" style={{ fontSize: 11, color: c.gold }}>
+                    {tx.subcategory}
+                  </AText>
+                </View>
+              ) : null}
+            </View>
             <AText weight="medium" muted style={{ fontSize: 12.5 }}>
               {formatDateTR(tx.occurredOn)} ·{' '}
-              {isTransfer ? `${acc?.name ?? '—'} → ${toAcc?.name ?? '—'}` : (acc?.name ?? '—')}
+              {isTransfer ? `${acc?.name ?? '—'} → ${toAcc?.name ?? '—'}` : [cat?.name, acc?.name].filter(Boolean).join(' · ')}
             </AText>
           </View>
         </View>
-        <Money
-          minor={tx.kind === 'expense' ? -tx.amountMinor : tx.amountMinor}
-          signed={tx.kind !== 'transfer'}
-          tone={isTransfer ? 'default' : 'auto'}
-          size={32}
-          weight="bold"
-        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <Money
+            minor={tx.kind === 'expense' ? -tx.amountMinor : tx.amountMinor}
+            signed={tx.kind !== 'transfer'}
+            tone={isTransfer ? 'default' : 'auto'}
+            size={30}
+            weight="bold"
+          />
+          <SecondaryButton
+            label="Düzenle"
+            small
+            icon={<Pencil size={13} color={c.text} />}
+            onPress={() => {
+              tap();
+              openEditTx(tx.id);
+            }}
+          />
+        </View>
       </Panel>
+
+      {/* Ürün / Fiş Kalemleri */}
+      {tx.lineItems && tx.lineItems.length > 0 ? (
+        <Panel gap={SPACING.sm}>
+          <AText weight="bold" style={{ fontSize: 15 }}>
+            Ürün / Kalem Dökümü ({tx.lineItems.length})
+          </AText>
+          {tx.lineItems.map((li) => (
+            <View
+              key={li.id}
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                paddingHorizontal: 12,
+                paddingVertical: 9,
+                borderRadius: RADIUS.sm,
+                backgroundColor: c.surface2,
+              }}
+            >
+              <AText weight="semibold" style={{ fontSize: 13.5 }}>
+                {li.label}
+              </AText>
+              <Money minor={-li.amountMinor} tone="neg" signed size={13.5} weight="bold" />
+            </View>
+          ))}
+        </Panel>
+      ) : null}
 
       {/* Maaş & Kesinti Dökümü */}
       {isIncome ? (
@@ -173,7 +231,7 @@ export function TxDetailSheet() {
             <>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                 <AText weight="medium" muted style={{ fontSize: 13 }}>
-                  Brüt / Normal maaş
+                  Kesintisiz normal maaş
                 </AText>
                 <Money minor={grossMinor} size={14} weight="semibold" />
               </View>
@@ -201,7 +259,7 @@ export function TxDetailSheet() {
                           {d.label}
                         </AText>
                         <AText weight="medium" muted style={{ fontSize: 11.5 }}>
-                          Maaşın %{pct} kadarı kesildi
+                          Normal maaşın %{pct} kadarı
                         </AText>
                       </View>
                       <Money minor={-d.amountMinor} tone="neg" signed size={14} weight="semibold" />
@@ -225,7 +283,7 @@ export function TxDetailSheet() {
               >
                 <View>
                   <AText weight="bold" style={{ fontSize: 13 }}>
-                    Hesaba yatan net
+                    Hesaba yatan net (değişmez)
                   </AText>
                   <AText weight="medium" muted style={{ fontSize: 11.5 }}>
                     Toplam kesinti: {formatMoney(totalDeductionsMinor, { decimals: false, hidden })}
@@ -236,7 +294,7 @@ export function TxDetailSheet() {
             </>
           ) : (
             <AText weight="medium" muted style={{ fontSize: 12.5, lineHeight: 18 }}>
-              İcra, BES, avans veya vergi kesintisi varsa ekleyip brüt–net farkını takip edebilirsin.
+              İcra, BES, avans veya SGK kesintisini bilgi amaçlı ekleyebilirsin; girdiğin net tutar düşmez.
             </AText>
           )}
 
@@ -272,7 +330,7 @@ export function TxDetailSheet() {
         </Panel>
       ) : null}
 
-      {/* Belgeler & Ekler (Çoklu Ek + Maaş Bordrosu Akışı) */}
+      {/* Belgeler & Ekler */}
       <Panel gap={SPACING.md}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>

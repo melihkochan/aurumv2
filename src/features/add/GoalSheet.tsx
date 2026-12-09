@@ -9,14 +9,22 @@ import { GOAL_ICONS, TintIcon } from '@/components/ui/TintIcon';
 import { parseAmountToMinor } from '@/domain/money';
 import type { ISODate } from '@/domain/types';
 import { success } from '@/lib/haptics';
-import { aurumStore } from '@/store/useAurum';
+import { aurumStore, useAurum } from '@/store/useAurum';
 import { useUi } from '@/store/useUi';
 import { useColors } from '@/theme/colors';
 import { SPACING } from '@/theme/spacing';
 
+function minorToInput(minor: number): string {
+  if (!minor) return '';
+  const tl = minor / 100;
+  return Number.isInteger(tl) ? String(tl) : tl.toFixed(2).replace('.', ',');
+}
+
 export function GoalSheet() {
   const c = useColors();
   const visible = useUi((s) => s.sheet) === 'goal';
+  const editingGoalId = useUi((s) => s.editingGoalId);
+  const editingGoal = useAurum((s) => s.goals.find((g) => g.id === editingGoalId));
   const close = useUi((s) => s.close);
   const showToast = useUi((s) => s.showToast);
   const [title, setTitle] = useState('');
@@ -28,28 +36,46 @@ export function GoalSheet() {
 
   useEffect(() => {
     if (!visible) return;
-    setTitle('');
-    setTarget('');
-    setSaved('');
-    setIcon('Plane');
-    setTargetOn(undefined);
+    if (editingGoal) {
+      setTitle(editingGoal.title);
+      setTarget(minorToInput(editingGoal.targetMinor));
+      setSaved(minorToInput(editingGoal.savedMinor));
+      setIcon(editingGoal.icon);
+      setTargetOn(editingGoal.targetOn);
+    } else {
+      setTitle('');
+      setTarget('');
+      setSaved('');
+      setIcon('Plane');
+      setTargetOn(undefined);
+    }
     setError('');
-  }, [visible]);
+  }, [visible, editingGoal]);
 
   const submit = () => {
     const targetMinor = parseAmountToMinor(target);
     if (!title.trim()) return setError('Hedefe bir ad ver.');
     if (targetMinor <= 0) return setError('Hedef tutarı gir.');
-    aurumStore.getState().addGoal({
-      title: title.trim(),
-      icon,
-      targetMinor,
-      savedMinor: parseAmountToMinor(saved),
-      targetOn,
-    });
+    if (editingGoal) {
+      aurumStore.getState().updateGoal(editingGoal.id, {
+        title: title.trim(),
+        icon,
+        targetMinor,
+        savedMinor: parseAmountToMinor(saved),
+        targetOn,
+      });
+    } else {
+      aurumStore.getState().addGoal({
+        title: title.trim(),
+        icon,
+        targetMinor,
+        savedMinor: parseAmountToMinor(saved),
+        targetOn,
+      });
+    }
     Keyboard.dismiss();
     success();
-    showToast('Hedef oluşturuldu');
+    showToast(editingGoal ? 'Hedef güncellendi' : 'Hedef oluşturuldu');
     close();
   };
 
@@ -60,12 +86,12 @@ export function GoalSheet() {
           {error}
         </AText>
       ) : null}
-      <GoldButton label="Hedefi oluştur" onPress={submit} />
+      <GoldButton label={editingGoal ? 'Değişiklikleri kaydet' : 'Hedefi oluştur'} onPress={submit} />
     </>
   );
 
   return (
-    <Sheet visible={visible} title="Yeni hedef" onClose={close} footer={footer}>
+    <Sheet visible={visible} title={editingGoal ? 'Hedefi düzenle' : 'Yeni hedef'} onClose={close} footer={footer}>
       <Field label="Hedef adı" value={title} onChangeText={setTitle} placeholder="ör. Tatil, Yeni telefon" />
       <View style={{ flexDirection: 'row', gap: SPACING.md }}>
         <View style={{ flex: 1 }}>

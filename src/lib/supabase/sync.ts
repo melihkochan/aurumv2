@@ -16,6 +16,7 @@ import {
   type RemoteRecurringRow,
   type RemoteTransactionAttachmentRow,
   type RemoteTransactionRow,
+  type RemoteWatchlistRow,
 } from '@/domain/cloudSync';
 import { validateLocalDataForMigration } from '@/domain/migrationValidation';
 import type { AurumData } from '@/store/createAurumStore';
@@ -33,11 +34,27 @@ export interface PushOptions {
   onDocumentUploaded?: (docId: string, storagePath: string) => void;
 }
 
+function isMissingSchemaFeatureError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  const code = err.code ?? '';
+  const msg = (err.message ?? '').toLowerCase();
+  return (
+    code === '42703' ||
+    code === '42P01' ||
+    code === 'PGRST204' ||
+    code === 'PGRST205' ||
+    msg.includes('schema cache') ||
+    msg.includes('does not exist') ||
+    msg.includes('column')
+  );
+}
+
 /**
  * Kullanıcının Supabase üzerindeki tüm tablolarını paralel olarak çeker ve yerel formata çevirir.
+ * v3 SQL migration henüz çalıştırılmamışsa temel v1 sütunlarına otomatik geri döner.
  */
 export async function pullCloudSnapshot(userId: string, supabase: SupabaseClient): Promise<CloudSnapshot> {
-  const [
+  let [
     profilesRes,
     prefsRes,
     accountsRes,
@@ -51,9 +68,10 @@ export async function pullCloudSnapshot(userId: string, supabase: SupabaseClient
     notesRes,
     docsRes,
     attRes,
+    watchRes,
   ] = await Promise.all([
     supabase.from('profiles').select('id, display_name').eq('id', userId),
-    supabase.from('user_preferences').select('user_id, theme, hide_balances').eq('user_id', userId),
+    supabase.from('user_preferences').select('user_id, theme, hide_balances, custom_subcategories').eq('user_id', userId),
     supabase
       .from('accounts')
       .select('id, client_id, name, kind, currency, opening_balance_minor, created_at')
@@ -67,7 +85,7 @@ export async function pullCloudSnapshot(userId: string, supabase: SupabaseClient
     supabase
       .from('transactions')
       .select(
-        'id, client_id, kind, amount_minor, gross_minor, deductions, account_id, to_account_id, category_id, note, occurred_on, status, recurring_id, created_at',
+        'id, client_id, kind, amount_minor, gross_minor, deductions, account_id, to_account_id, category_id, subcategory, line_items, note, occurred_on, status, recurring_id, created_at',
       )
       .eq('user_id', userId),
     supabase
@@ -80,7 +98,9 @@ export async function pullCloudSnapshot(userId: string, supabase: SupabaseClient
       .eq('user_id', userId),
     supabase
       .from('debt_payments')
-      .select('id, debt_id, client_id, quantity, unit_price_minor, total_paid_minor, occurred_on, funding_account_id, note, created_at')
+      .select(
+        'id, debt_id, client_id, quantity, unit_price_minor, total_paid_minor, occurred_on, funding_account_id, payment_source, linked_lot_id, note, created_at',
+      )
       .eq('user_id', userId),
     supabase
       .from('goals')
@@ -101,7 +121,35 @@ export async function pullCloudSnapshot(userId: string, supabase: SupabaseClient
       )
       .eq('user_id', userId),
     supabase.from('transaction_attachments').select('id, transaction_id, document_id').eq('user_id', userId),
+    supabase
+      .from('watchlist_items')
+      .select('id, client_id, title, media_type, status, rating, year, poster_url, note, created_at, updated_at')
+      .eq('user_id', userId),
   ]);
+
+  if (isMissingSchemaFeatureError(prefsRes.error)) {
+    prefsRes = (await supabase
+      .from('user_preferences')
+      .select('user_id, theme, hide_balances')
+      .eq('user_id', userId)) as typeof prefsRes;
+  }
+  if (isMissingSchemaFeatureError(txRes.error)) {
+    txRes = (await supabase
+      .from('transactions')
+      .select(
+        'id, client_id, kind, amount_minor, gross_minor, deductions, account_id, to_account_id, category_id, note, occurred_on, status, recurring_id, created_at',
+      )
+      .eq('user_id', userId)) as typeof txRes;
+  }
+  if (isMissingSchemaFeatureError(debtPayRes.error)) {
+    debtPayRes = (await supabase
+      .from('debt_payments')
+      .select('id, debt_id, client_id, quantity, unit_price_minor, total_paid_minor, occurred_on, funding_account_id, note, created_at')
+      .eq('user_id', userId)) as typeof debtPayRes;
+  }
+  if (isMissingSchemaFeatureError(watchRes.error)) {
+    watchRes = { ...watchRes, data: [], error: null } as typeof watchRes;
+  }
 
   const errors = [
     profilesRes.error,
@@ -117,6 +165,7 @@ export async function pullCloudSnapshot(userId: string, supabase: SupabaseClient
     notesRes.error,
     docsRes.error,
     attRes.error,
+    watchRes.error,
   ].filter(Boolean);
 
   if (errors.length > 0) {
@@ -137,6 +186,7 @@ export async function pullCloudSnapshot(userId: string, supabase: SupabaseClient
     notes: (notesRes.data ?? []) as RemoteNoteRow[],
     documents: (docsRes.data ?? []) as RemoteDocumentRow[],
     transaction_attachments: (attRes.data ?? []) as RemoteTransactionAttachmentRow[],
+    watchlist_items: (watchRes.data ?? []) as RemoteWatchlistRow[],
   };
 
   return mapRemoteRowsToCloudSnapshot(raw);
@@ -186,14 +236,25 @@ export async function pushLocalSnapshotToCloud(
     .upsert({ id: userId, display_name: data.profile.name.trim() || null }, { onConflict: 'id' });
   if (profErr) throw new Error(`Profil eşitleme hatası: ${profErr.message}`);
 
-  const { error: prefErr } = await supabase.from('user_preferences').upsert(
+  let { error: prefErr } = await supabase.from('user_preferences').upsert(
     {
       user_id: userId,
       theme: data.profile.theme,
       hide_balances: data.profile.hideBalances,
+      custom_subcategories: data.profile.customSubcategories ?? null,
     },
     { onConflict: 'user_id' },
   );
+  if (isMissingSchemaFeatureError(prefErr)) {
+    ({ error: prefErr } = await supabase.from('user_preferences').upsert(
+      {
+        user_id: userId,
+        theme: data.profile.theme,
+        hide_balances: data.profile.hideBalances,
+      },
+      { onConflict: 'user_id' },
+    ));
+  }
   if (prefErr) throw new Error(`Tercih eşitleme hatası: ${prefErr.message}`);
 
   // 2. Hesaplar (client_id -> UUID map)
@@ -253,7 +314,7 @@ export async function pushLocalSnapshotToCloud(
   const txMap = new Map<string, string>();
   const validTxs = data.transactions.filter((t) => accMap.has(t.accountId));
   if (validTxs.length > 0) {
-    const { data: rows, error } = await supabase
+    let { data: rows, error } = await supabase
       .from('transactions')
       .upsert(
         validTxs.map((t) => ({
@@ -266,6 +327,8 @@ export async function pushLocalSnapshotToCloud(
           account_id: accMap.get(t.accountId)!,
           to_account_id: t.toAccountId ? accMap.get(t.toAccountId) ?? null : null,
           category_id: t.categoryId ?? null,
+          subcategory: t.subcategory ?? null,
+          line_items: t.lineItems ?? null,
           note: t.note ?? null,
           occurred_on: t.occurredOn,
           status: t.status,
@@ -274,6 +337,29 @@ export async function pushLocalSnapshotToCloud(
         { onConflict: 'user_id,client_id' },
       )
       .select('id, client_id');
+    if (isMissingSchemaFeatureError(error)) {
+      ({ data: rows, error } = await supabase
+        .from('transactions')
+        .upsert(
+          validTxs.map((t) => ({
+            user_id: userId,
+            client_id: t.id,
+            kind: t.kind,
+            amount_minor: t.amountMinor,
+            gross_minor: t.grossMinor ?? null,
+            deductions: t.deductions ?? null,
+            account_id: accMap.get(t.accountId)!,
+            to_account_id: t.toAccountId ? accMap.get(t.toAccountId) ?? null : null,
+            category_id: t.categoryId ?? null,
+            note: t.note ?? null,
+            occurred_on: t.occurredOn,
+            status: t.status,
+            recurring_id: t.recurringId ? recMap.get(t.recurringId) ?? null : null,
+          })),
+          { onConflict: 'user_id,client_id' },
+        )
+        .select('id, client_id'));
+    }
     if (error) throw new Error(`İşlem eşitleme hatası: ${error.message}`);
     for (const r of rows ?? []) txMap.set(r.client_id, r.id);
     uploadedRecords += rows?.length ?? 0;
@@ -321,7 +407,7 @@ export async function pushLocalSnapshotToCloud(
     const debtMap = new Map((debtRows ?? []).map((r) => [r.client_id, r.id]));
     uploadedRecords += debtRows?.length ?? 0;
 
-    const paymentPayloads = data.debts.flatMap((d) =>
+    const paymentPayloadsV3 = data.debts.flatMap((d) =>
       d.payments
         .filter(() => debtMap.has(d.id))
         .map((p) => ({
@@ -333,15 +419,23 @@ export async function pushLocalSnapshotToCloud(
           total_paid_minor: p.totalPaidMinor,
           occurred_on: p.occurredOn,
           funding_account_id: p.fundingAccountId ? accMap.get(p.fundingAccountId) ?? null : null,
+          payment_source: p.paymentSource ?? (p.fundingAccountId ? 'account' : 'none'),
+          linked_lot_id: p.linkedLotId ?? null,
           note: p.note ?? null,
         })),
     );
-    if (paymentPayloads.length > 0) {
-      const { error: dpErr } = await supabase
+    if (paymentPayloadsV3.length > 0) {
+      let { error: dpErr } = await supabase
         .from('debt_payments')
-        .upsert(paymentPayloads, { onConflict: 'user_id,client_id' });
+        .upsert(paymentPayloadsV3, { onConflict: 'user_id,client_id' });
+      if (isMissingSchemaFeatureError(dpErr)) {
+        const paymentPayloadsV1 = paymentPayloadsV3.map(({ payment_source: _ps, linked_lot_id: _ll, ...rest }) => rest);
+        ({ error: dpErr } = await supabase
+          .from('debt_payments')
+          .upsert(paymentPayloadsV1, { onConflict: 'user_id,client_id' }));
+      }
       if (dpErr) throw new Error(`Borç ödemesi eşitleme hatası: ${dpErr.message}`);
-      uploadedRecords += paymentPayloads.length;
+      uploadedRecords += paymentPayloadsV3.length;
     }
   }
 
@@ -400,7 +494,34 @@ export async function pushLocalSnapshotToCloud(
     uploadedRecords += data.notes.length;
   }
 
-  // 9. Belgeler + Özel Depolama
+  // 9. Film & Dizi Takip Listesi (v3)
+  let watchlistTableAvailable = true;
+  if ((data.watchlist?.length ?? 0) > 0) {
+    const { error: watchErr } = await supabase.from('watchlist_items').upsert(
+      data.watchlist.map((w) => ({
+        user_id: userId,
+        client_id: w.id,
+        title: w.title,
+        media_type: w.mediaType,
+        status: w.status,
+        rating: w.rating ?? null,
+        year: w.year ?? null,
+        poster_url: w.posterUrl ?? null,
+        note: w.note ?? null,
+      })),
+      { onConflict: 'user_id,client_id' },
+    );
+    if (isMissingSchemaFeatureError(watchErr)) {
+      watchlistTableAvailable = false;
+      warnings.push('watchlist_items tablosu henüz oluşturulmamış.');
+    } else if (watchErr) {
+      throw new Error(`Film/Dizi eşitleme hatası: ${watchErr.message}`);
+    } else {
+      uploadedRecords += data.watchlist.length;
+    }
+  }
+
+  // 10. Belgeler + Özel Depolama
   const activeAttachmentKeys = new Set<string>();
   for (const doc of data.documents) {
     let storagePath = doc.storagePath;
@@ -460,7 +581,7 @@ export async function pushLocalSnapshotToCloud(
     }
   }
 
-  // 10. Silinen yerel kayıtları ters foreign-key sırasıyla buluttan temizle
+  // 11. Silinen yerel kayıtları ters foreign-key sırasıyla buluttan temizle
   if (opts.pruneDeleted !== false) {
     const { data: attRows, error: attListErr } = await supabase
       .from('transaction_attachments')
@@ -480,6 +601,19 @@ export async function pushLocalSnapshotToCloud(
         .eq('user_id', userId);
       if (delAttErr) throw new Error(`Belge eki silme hatası: ${delAttErr.message}`);
       deletedRecords += staleAttIds.length;
+    }
+
+    if (watchlistTableAvailable) {
+      try {
+        deletedRecords += await pruneMissingClientIds(
+          supabase,
+          'watchlist_items',
+          userId,
+          new Set((data.watchlist ?? []).map((w) => w.id)),
+        );
+      } catch (err) {
+        if (!isMissingSchemaFeatureError(err as { message?: string })) throw err;
+      }
     }
 
     deletedRecords += await pruneMissingClientIds(

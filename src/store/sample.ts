@@ -251,6 +251,7 @@ export function buildSampleData(today: ISODate = todayISO()): Omit<AurumData, 'p
     notes,
     debts,
     documents,
+    watchlist: [],
     prices: SAMPLE_PRICES,
     pricesUpdatedAt: nowIso,
   };

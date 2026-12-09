@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { AText } from '@/components/ui/AText';
@@ -226,6 +226,14 @@ export default function HedeflerScreen() {
                   ) : null}
 
                   <View style={{ flexDirection: 'row', gap: SPACING.sm }}>
+                    <View style={{ flex: 1 }}>
+                      <SecondaryButton
+                        label="Düzenle"
+                        small
+                        icon={<Pencil size={13} color={c.text} />}
+                        onPress={() => openGoal(g.id)}
+                      />
+                    </View>
                     <Pressable
                       onPress={() => aurumStore.getState().contributeToGoal(g.id, -100_000, 'Hedef çekimi')}
                       style={({ pressed }) => ({
@@ -246,7 +254,7 @@ export default function HedeflerScreen() {
                     </Pressable>
                     <View style={{ flex: 1 }}>
                       <GoldButton
-                        label="Hedefi sil"
+                        label="Sil"
                         variant="danger"
                         small
                         icon={<Trash2 size={14} color={c.neg} />}

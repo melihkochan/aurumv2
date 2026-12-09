@@ -2,7 +2,7 @@ import { createJSONStorage, persist, type StateStorage } from 'zustand/middlewar
 import { createStore } from 'zustand/vanilla';
 import { DEFAULT_CATEGORIES } from '@/domain/categories';
 import { todayISO } from '@/domain/dates';
-import { computeNetFromDeductions, generateDueTransactions } from '@/domain/engine';
+import { computeGrossFromNet, generateDueTransactions } from '@/domain/engine';
 import { SAMPLE_PRICES, type PriceChangeMap, type PriceSource } from '@/domain/market';
 import type {
   Account,
@@ -20,6 +20,7 @@ import type {
   Transaction,
   TransactionDeduction,
   VaultDocument,
+  WatchlistItem,
 } from '@/domain/types';
 import { buildSampleData } from './sample';
 
@@ -39,6 +40,7 @@ export interface Profile {
   hideBalances: boolean;
   theme: ThemePref;
   reminders?: ReminderPrefs;
+  customSubcategories?: Record<string, string[]>;
 }
 
 export interface AurumData {
@@ -53,6 +55,7 @@ export interface AurumData {
   notes: Note[];
   debts: DebtRecord[];
   documents: VaultDocument[];
+  watchlist: WatchlistItem[];
   prices: PriceMap;
   pricesUpdatedAt?: string;
   priceSource?: PriceSource;
@@ -68,6 +71,7 @@ type NewAccount = Omit<Account, 'id' | 'createdAt'>;
 type NewDebt = Omit<DebtRecord, 'id' | 'payments' | 'createdAt'>;
 type NewDebtPayment = Omit<DebtPayment, 'id' | 'totalPaidMinor' | 'createdAt'>;
 type NewVaultDocument = Omit<VaultDocument, 'id' | 'uploadedAt' | 'updatedAt'> & { id?: string };
+type NewWatchItem = Omit<WatchlistItem, 'id' | 'createdAt' | 'updatedAt'>;
 
 /** Base64 / data URI içeriklerinin AsyncStorage/Zustand içine sızmasını engeller. */
 function safeLocalUri(uri?: string): string | undefined {
@@ -79,7 +83,7 @@ function safeLocalUri(uri?: string): string | undefined {
 export interface AurumActions {
   addTransaction: (input: NewTransaction) => Transaction;
   updateTransaction: (id: string, patch: Partial<Omit<Transaction, 'id'>>) => void;
-  updateTransactionDeductions: (txId: string, grossMinor: number, deductions: TransactionDeduction[]) => void;
+  updateTransactionDeductions: (txId: string, netMinor: number, deductions: TransactionDeduction[]) => void;
   deleteTransaction: (id: string) => void;
 
   addAccount: (input: NewAccount) => Account;
@@ -89,10 +93,13 @@ export interface AurumActions {
   deleteAccount: (id: string) => boolean;
 
   addLot: (input: NewLot) => AssetLot;
+  updateLot: (id: string, patch: Partial<Omit<AssetLot, 'id'>>) => void;
   deleteLot: (id: string) => void;
 
   addDebt: (input: NewDebt) => DebtRecord;
+  updateDebt: (id: string, patch: Partial<Omit<DebtRecord, 'id' | 'payments'>>) => void;
   addDebtPayment: (debtId: string, payment: NewDebtPayment) => void;
+  updateDebtPayment: (debtId: string, paymentId: string, patch: Partial<Omit<DebtPayment, 'id' | 'totalPaidMinor'>>) => void;
   deleteDebtPayment: (debtId: string, paymentId: string) => void;
   deleteDebt: (debtId: string) => void;
 
@@ -102,12 +109,19 @@ export interface AurumActions {
   processRecurring: (today?: ISODate) => number;
 
   addGoal: (input: NewGoal) => Goal;
+  updateGoal: (id: string, patch: Partial<Omit<Goal, 'id'>>) => void;
   contributeToGoal: (id: string, deltaMinor: number, note?: string) => void;
   deleteGoal: (id: string) => void;
 
   addNote: (title: string, body: string) => Note;
   updateNote: (id: string, patch: Partial<Pick<Note, 'title' | 'body' | 'pinned'>>) => void;
   deleteNote: (id: string) => void;
+
+  addWatchItem: (input: NewWatchItem) => WatchlistItem;
+  updateWatchItem: (id: string, patch: Partial<Omit<WatchlistItem, 'id' | 'createdAt'>>) => void;
+  deleteWatchItem: (id: string) => void;
+
+  addCustomSubcategory: (categoryId: string, label: string) => void;
 
   addDocument: (input: NewVaultDocument) => VaultDocument;
   updateDocument: (id: string, patch: Partial<Omit<VaultDocument, 'id' | 'uploadedAt'>>) => void;
@@ -154,6 +168,7 @@ export function extractAurumData(s: AurumData): AurumData {
     notes: s.notes,
     debts: s.debts,
     documents: s.documents,
+    watchlist: s.watchlist ?? [],
     prices: s.prices,
     pricesUpdatedAt: s.pricesUpdatedAt,
     priceSource: s.priceSource,
@@ -164,7 +179,7 @@ export function extractAurumData(s: AurumData): AurumData {
 
 export function freshData(nowIso: string = new Date().toISOString()): AurumData {
   return {
-    profile: { name: '', hideBalances: false, theme: 'dark', reminders: DEFAULT_REMINDERS },
+    profile: { name: '', hideBalances: false, theme: 'dark', reminders: DEFAULT_REMINDERS, customSubcategories: {} },
     accounts: [
       { id: 'acc_bank', name: 'Banka Hesabı', kind: 'bank', currency: 'TRY', openingBalanceMinor: 0, createdAt: nowIso },
       { id: 'acc_cash', name: 'Nakit', kind: 'cash', currency: 'TRY', openingBalanceMinor: 0, createdAt: nowIso },
@@ -178,6 +193,7 @@ export function freshData(nowIso: string = new Date().toISOString()): AurumData 
     notes: [],
     debts: [],
     documents: [],
+    watchlist: [],
     prices: SAMPLE_PRICES,
     priceSource: 'sample',
     priceChanges: {},
@@ -265,17 +281,17 @@ export function createAurumStore(storage: StateStorage) {
         },
         updateTransaction: (id, patch) =>
           set((s) => ({ transactions: s.transactions.map((t) => (t.id === id ? { ...t, ...patch } : t)) })),
-        updateTransactionDeductions: (txId, grossMinor, deductions) =>
+        updateTransactionDeductions: (txId, netMinor, deductions) =>
           set((s) => {
-            const { netMinor } = computeNetFromDeductions(grossMinor, deductions);
+            const { grossMinor } = computeGrossFromNet(netMinor, deductions);
             return {
               transactions: s.transactions.map((t) =>
                 t.id === txId
                   ? {
                       ...t,
-                      grossMinor,
-                      deductions: deductions.length > 0 ? deductions : undefined,
                       amountMinor: netMinor,
+                      grossMinor: deductions.length > 0 ? grossMinor : undefined,
+                      deductions: deductions.length > 0 ? deductions : undefined,
                     }
                   : t,
               ),
@@ -318,6 +334,8 @@ export function createAurumStore(storage: StateStorage) {
           set((s) => ({ lots: [lot, ...s.lots] }));
           return lot;
         },
+        updateLot: (id, patch) =>
+          set((s) => ({ lots: s.lots.map((l) => (l.id === id ? { ...l, ...patch } : l)) })),
         deleteLot: (id) => set((s) => ({ lots: s.lots.filter((l) => l.id !== id) })),
 
         addDebt: (input) => {
@@ -330,31 +348,141 @@ export function createAurumStore(storage: StateStorage) {
           set((s) => ({ debts: [debt, ...s.debts] }));
           return debt;
         },
+        updateDebt: (id, patch) =>
+          set((s) => ({ debts: s.debts.map((d) => (d.id === id ? { ...d, ...patch } : d)) })),
         addDebtPayment: (debtId, payment) =>
-          set((s) => ({
-            debts: s.debts.map((d) => {
-              if (d.id !== debtId) return d;
-              const totalPaidMinor =
-                d.unit === 'TRY'
-                  ? payment.unitPriceMinor
-                  : Math.round(payment.quantity * payment.unitPriceMinor);
-              const entry: DebtPayment = {
-                ...payment,
-                id: uid('dp'),
-                totalPaidMinor,
+          set((s) => {
+            const targetDebt = s.debts.find((d) => d.id === debtId);
+            if (!targetDebt) return s;
+
+            const totalPaidMinor =
+              targetDebt.unit === 'TRY'
+                ? payment.unitPriceMinor
+                : Math.round(payment.quantity * payment.unitPriceMinor);
+            const paymentSource =
+              payment.paymentSource ??
+              (payment.fundingAccountId ? 'account' : 'none');
+
+            let linkedLot: AssetLot | null = null;
+            if (paymentSource === 'portfolio' && targetDebt.unit !== 'TRY') {
+              linkedLot = {
+                id: uid('lot'),
+                assetKey: targetDebt.unit,
+                side: targetDebt.direction === 'owe' ? 'sell' : 'buy',
+                quantity: payment.quantity,
+                unitPriceMinor: payment.unitPriceMinor,
+                occurredOn: payment.occurredOn,
+                note:
+                  payment.note?.trim() ||
+                  (targetDebt.direction === 'owe'
+                    ? `${targetDebt.personName} borç ödemesi`
+                    : `${targetDebt.personName} tahsilatı`),
                 createdAt: new Date().toISOString(),
               };
-              return { ...d, payments: [entry, ...d.payments] };
-            }),
-          })),
+            }
+
+            const entry: DebtPayment = {
+              ...payment,
+              fundingAccountId: paymentSource === 'account' ? payment.fundingAccountId : undefined,
+              paymentSource,
+              linkedLotId: linkedLot?.id,
+              id: uid('dp'),
+              totalPaidMinor,
+              createdAt: new Date().toISOString(),
+            };
+
+            return {
+              debts: s.debts.map((d) =>
+                d.id === debtId ? { ...d, payments: [entry, ...d.payments] } : d,
+              ),
+              lots: linkedLot ? [linkedLot, ...s.lots] : s.lots,
+            };
+          }),
+        updateDebtPayment: (debtId, paymentId, patch) =>
+          set((s) => {
+            const targetDebt = s.debts.find((d) => d.id === debtId);
+            const existingPayment = targetDebt?.payments.find((p) => p.id === paymentId);
+            if (!targetDebt || !existingPayment) return s;
+
+            const mergedBase = { ...existingPayment, ...patch };
+            const totalPaidMinor =
+              targetDebt.unit === 'TRY'
+                ? mergedBase.unitPriceMinor
+                : Math.round(mergedBase.quantity * mergedBase.unitPriceMinor);
+            const paymentSource =
+              mergedBase.paymentSource ??
+              (mergedBase.fundingAccountId ? 'account' : 'none');
+
+            let nextLots = [...s.lots];
+            let nextLinkedLotId = existingPayment.linkedLotId;
+
+            if (paymentSource === 'portfolio' && targetDebt.unit !== 'TRY') {
+              const lotNote =
+                mergedBase.note?.trim() ||
+                (targetDebt.direction === 'owe'
+                  ? `${targetDebt.personName} borç ödemesi`
+                  : `${targetDebt.personName} tahsilatı`);
+              const existingIdx = nextLinkedLotId ? nextLots.findIndex((l) => l.id === nextLinkedLotId) : -1;
+              if (existingIdx >= 0) {
+                nextLots[existingIdx] = {
+                  ...nextLots[existingIdx]!,
+                  assetKey: targetDebt.unit,
+                  side: targetDebt.direction === 'owe' ? 'sell' : 'buy',
+                  quantity: mergedBase.quantity,
+                  unitPriceMinor: mergedBase.unitPriceMinor,
+                  occurredOn: mergedBase.occurredOn,
+                  note: lotNote,
+                };
+              } else {
+                const newLot: AssetLot = {
+                  id: uid('lot'),
+                  assetKey: targetDebt.unit,
+                  side: targetDebt.direction === 'owe' ? 'sell' : 'buy',
+                  quantity: mergedBase.quantity,
+                  unitPriceMinor: mergedBase.unitPriceMinor,
+                  occurredOn: mergedBase.occurredOn,
+                  note: lotNote,
+                  createdAt: new Date().toISOString(),
+                };
+                nextLinkedLotId = newLot.id;
+                nextLots = [newLot, ...nextLots];
+              }
+            } else if (nextLinkedLotId) {
+              nextLots = nextLots.filter((l) => l.id !== nextLinkedLotId);
+              nextLinkedLotId = undefined;
+            }
+
+            const updatedPayment: DebtPayment = {
+              ...mergedBase,
+              fundingAccountId: paymentSource === 'account' ? mergedBase.fundingAccountId : undefined,
+              paymentSource,
+              linkedLotId: nextLinkedLotId,
+              totalPaidMinor,
+            };
+
+            return {
+              debts: s.debts.map((d) =>
+                d.id === debtId
+                  ? { ...d, payments: d.payments.map((p) => (p.id === paymentId ? updatedPayment : p)) }
+                  : d,
+              ),
+              lots: nextLots,
+            };
+          }),
         deleteDebtPayment: (debtId, paymentId) =>
-          set((s) => ({
-            debts: s.debts.map((d) =>
-              d.id === debtId
-                ? { ...d, payments: d.payments.filter((p) => p.id !== paymentId) }
-                : d,
-            ),
-          })),
+          set((s) => {
+            const targetDebt = s.debts.find((d) => d.id === debtId);
+            const targetPayment = targetDebt?.payments.find((p) => p.id === paymentId);
+            const linkedLotId = targetPayment?.linkedLotId;
+            return {
+              debts: s.debts.map((d) =>
+                d.id === debtId
+                  ? { ...d, payments: d.payments.filter((p) => p.id !== paymentId) }
+                  : d,
+              ),
+              lots: linkedLotId ? s.lots.filter((l) => l.id !== linkedLotId) : s.lots,
+            };
+          }),
         deleteDebt: (debtId) => set((s) => ({ debts: s.debts.filter((d) => d.id !== debtId) })),
 
         addRecurring: (input) => {
@@ -386,6 +514,8 @@ export function createAurumStore(storage: StateStorage) {
           set((s) => ({ goals: [goal, ...s.goals] }));
           return goal;
         },
+        updateGoal: (id, patch) =>
+          set((s) => ({ goals: s.goals.map((g) => (g.id === id ? { ...g, ...patch } : g)) })),
         contributeToGoal: (id, deltaMinor, note) =>
           set((s) => {
             const target = s.goals.find((g) => g.id === id);
@@ -425,6 +555,42 @@ export function createAurumStore(storage: StateStorage) {
             notes: s.notes.map((n) => (n.id === id ? { ...n, ...patch, updatedAt: new Date().toISOString() } : n)),
           })),
         deleteNote: (id) => set((s) => ({ notes: s.notes.filter((n) => n.id !== id) })),
+
+        addWatchItem: (input) => {
+          const now = new Date().toISOString();
+          const item: WatchlistItem = { ...input, id: uid('watch'), createdAt: now, updatedAt: now };
+          set((s) => ({ watchlist: [item, ...(s.watchlist ?? [])] }));
+          return item;
+        },
+        updateWatchItem: (id, patch) =>
+          set((s) => ({
+            watchlist: (s.watchlist ?? []).map((w) =>
+              w.id === id ? { ...w, ...patch, updatedAt: new Date().toISOString() } : w,
+            ),
+          })),
+        deleteWatchItem: (id) =>
+          set((s) => ({ watchlist: (s.watchlist ?? []).filter((w) => w.id !== id) })),
+
+        addCustomSubcategory: (categoryId, label) => {
+          const clean = label.trim();
+          if (!clean) return;
+          set((s) => {
+            const currentMap = s.profile.customSubcategories ?? {};
+            const list = currentMap[categoryId] ?? [];
+            if (list.some((x) => x.toLocaleLowerCase('tr-TR') === clean.toLocaleLowerCase('tr-TR'))) {
+              return s;
+            }
+            return {
+              profile: {
+                ...s.profile,
+                customSubcategories: {
+                  ...currentMap,
+                  [categoryId]: [...list, clean],
+                },
+              },
+            };
+          });
+        },
 
         addDocument: (input) => {
           const now = new Date().toISOString();
@@ -502,6 +668,7 @@ export function createAurumStore(storage: StateStorage) {
             ...data,
             documents: Array.isArray(data.documents) ? data.documents : [],
             goalContributions: Array.isArray(data.goalContributions) ? data.goalContributions : [],
+            watchlist: Array.isArray(data.watchlist) ? data.watchlist : [],
             priceSource: data.priceSource === 'live' ? 'live' : 'sample',
             priceChanges: data.priceChanges && typeof data.priceChanges === 'object' ? data.priceChanges : {},
             priceBuying: data.priceBuying && typeof data.priceBuying === 'object' ? data.priceBuying : {},

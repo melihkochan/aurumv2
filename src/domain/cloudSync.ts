@@ -6,6 +6,7 @@ import type {
   Currency,
   DebtDirection,
   DebtPayment,
+  DebtPaymentSource,
   DebtRecord,
   DebtUnit,
   DocumentCategory,
@@ -18,9 +19,13 @@ import type {
   Recurring,
   Transaction,
   TransactionDeduction,
+  TransactionLineItem,
   TxKind,
   TxStatus,
   VaultDocument,
+  WatchMediaType,
+  WatchStatus,
+  WatchlistItem,
 } from './types';
 import type { AurumData, ThemePref } from '@/store/createAurumStore';
 
@@ -29,6 +34,7 @@ export interface CloudSnapshot {
   profileName?: string;
   theme?: ThemePref;
   hideBalances?: boolean;
+  customSubcategories?: Record<string, string[]>;
   accounts: Account[];
   transactions: Transaction[];
   lots: AssetLot[];
@@ -38,6 +44,7 @@ export interface CloudSnapshot {
   notes: Note[];
   debts: DebtRecord[];
   documents: VaultDocument[];
+  watchlist: WatchlistItem[];
 }
 
 export interface RemoteProfileRow {
@@ -49,6 +56,7 @@ export interface RemotePreferencesRow {
   user_id: string;
   theme: ThemePref;
   hide_balances: boolean;
+  custom_subcategories?: Record<string, string[]> | null;
 }
 
 export interface RemoteAccountRow {
@@ -89,6 +97,8 @@ export interface RemoteTransactionRow {
   account_id: string;
   to_account_id: string | null;
   category_id: string | null;
+  subcategory?: string | null;
+  line_items?: TransactionLineItem[] | null;
   note: string | null;
   occurred_on: string;
   status: TxStatus;
@@ -130,6 +140,8 @@ export interface RemoteDebtPaymentRow {
   total_paid_minor: number | string;
   occurred_on: string;
   funding_account_id: string | null;
+  payment_source?: DebtPaymentSource | null;
+  linked_lot_id?: string | null;
   note: string | null;
   created_at: string;
 }
@@ -186,6 +198,20 @@ export interface RemoteTransactionAttachmentRow {
   document_id: string;
 }
 
+export interface RemoteWatchlistRow {
+  id: string;
+  client_id: string;
+  title: string;
+  media_type: WatchMediaType;
+  status: WatchStatus;
+  rating: number | null;
+  year: string | null;
+  poster_url: string | null;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface RawCloudTables {
   profiles: RemoteProfileRow[];
   user_preferences: RemotePreferencesRow[];
@@ -200,6 +226,7 @@ export interface RawCloudTables {
   notes: RemoteNoteRow[];
   documents: RemoteDocumentRow[];
   transaction_attachments: RemoteTransactionAttachmentRow[];
+  watchlist_items?: RemoteWatchlistRow[];
 }
 
 function toInt(val: number | string | null | undefined, fallback = 0): number {
@@ -225,6 +252,29 @@ function sanitizeDeductions(raw: unknown): TransactionDeduction[] | undefined {
     }));
 }
 
+function sanitizeLineItems(raw: unknown): TransactionLineItem[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  return raw
+    .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === 'object'))
+    .map((d, idx) => ({
+      id: typeof d.id === 'string' && d.id ? d.id : `li_${idx}`,
+      label: typeof d.label === 'string' ? d.label : 'Kalem',
+      amountMinor: toInt(d.amountMinor as number | string | undefined, 0),
+    }));
+}
+
+function sanitizeCustomSubcategories(raw: unknown): Record<string, string[]> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, string[]> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (Array.isArray(val)) {
+      const cleaned = val.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+      if (cleaned.length > 0) out[key] = cleaned;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 /**
  * Cihazdaki yerel verinin hiç dokunulmamış varsayılan başlangıç durumu olup olmadığını kontrol eder.
  */
@@ -238,6 +288,7 @@ export function isLocalDataPristine(data: AurumData): boolean {
     data.notes.length > 0 ||
     data.debts.length > 0 ||
     data.documents.length > 0 ||
+    (data.watchlist?.length ?? 0) > 0 ||
     data.profile.name.trim().length > 0 ||
     data.profile.hideBalances
   ) {
@@ -281,6 +332,7 @@ export function computeSyncFingerprint(data: AurumData): string {
       name: data.profile.name.trim(),
       theme: data.profile.theme,
       hideBalances: data.profile.hideBalances,
+      customSubcategories: data.profile.customSubcategories ?? null,
     },
     accounts: byId(data.accounts).map((a) => ({
       id: a.id,
@@ -313,6 +365,8 @@ export function computeSyncFingerprint(data: AurumData): string {
       accountId: t.accountId,
       toAccountId: t.toAccountId ?? null,
       categoryId: t.categoryId ?? null,
+      subcategory: t.subcategory ?? null,
+      lineItems: t.lineItems ?? null,
       note: t.note ?? null,
       occurredOn: t.occurredOn,
       status: t.status,
@@ -343,6 +397,8 @@ export function computeSyncFingerprint(data: AurumData): string {
         totalPaidMinor: p.totalPaidMinor,
         occurredOn: p.occurredOn,
         fundingAccountId: p.fundingAccountId ?? null,
+        paymentSource: p.paymentSource ?? null,
+        linkedLotId: p.linkedLotId ?? null,
         note: p.note ?? null,
       })),
     })),
@@ -377,6 +433,16 @@ export function computeSyncFingerprint(data: AurumData): string {
       transactionId: doc.transactionId ?? null,
       storagePath: doc.storagePath ?? null,
       checksumSha256: doc.checksumSha256 ?? null,
+    })),
+    watchlist: byId(data.watchlist ?? []).map((w) => ({
+      id: w.id,
+      title: w.title,
+      mediaType: w.mediaType,
+      status: w.status,
+      rating: w.rating ?? null,
+      year: w.year ?? null,
+      posterUrl: w.posterUrl ?? null,
+      note: w.note ?? null,
     })),
   };
 
@@ -433,6 +499,8 @@ export function mapRemoteRowsToCloudSnapshot(raw: RawCloudTables): CloudSnapshot
       accountId: accountClientIdByUuid.get(t.account_id)!,
       toAccountId: t.to_account_id ? accountClientIdByUuid.get(t.to_account_id) : undefined,
       categoryId: t.category_id ?? undefined,
+      subcategory: t.subcategory ?? undefined,
+      lineItems: sanitizeLineItems(t.line_items),
       note: t.note ?? undefined,
       occurredOn: t.occurred_on,
       status: t.status,
@@ -475,6 +543,8 @@ export function mapRemoteRowsToCloudSnapshot(raw: RawCloudTables): CloudSnapshot
       totalPaidMinor: toInt(p.total_paid_minor, 0),
       occurredOn: p.occurred_on,
       fundingAccountId: p.funding_account_id ? accountClientIdByUuid.get(p.funding_account_id) : undefined,
+      paymentSource: p.payment_source ?? (p.funding_account_id ? 'account' : 'none'),
+      linkedLotId: p.linked_lot_id ?? undefined,
       note: p.note ?? undefined,
       createdAt: p.created_at,
     });
@@ -541,6 +611,21 @@ export function mapRemoteRowsToCloudSnapshot(raw: RawCloudTables): CloudSnapshot
     }))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
+  const watchlist: WatchlistItem[] = (raw.watchlist_items ?? [])
+    .map((w) => ({
+      id: w.client_id,
+      title: w.title,
+      mediaType: w.media_type,
+      status: w.status,
+      rating: w.rating ?? undefined,
+      year: w.year ?? undefined,
+      posterUrl: w.poster_url ?? undefined,
+      note: w.note ?? undefined,
+      createdAt: w.created_at,
+      updatedAt: w.updated_at,
+    }))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
   const txClientIdByDocClientId = new Map<string, string>();
   for (const att of raw.transaction_attachments) {
     const docClientId = docClientIdByUuid.get(att.document_id);
@@ -578,13 +663,15 @@ export function mapRemoteRowsToCloudSnapshot(raw: RawCloudTables): CloudSnapshot
     debts.length > 0 ||
     goals.length > 0 ||
     notes.length > 0 ||
-    documents.length > 0;
+    documents.length > 0 ||
+    watchlist.length > 0;
 
   return {
     hasData,
     profileName: profileRow?.display_name ?? undefined,
     theme: prefRow?.theme,
     hideBalances: prefRow?.hide_balances,
+    customSubcategories: sanitizeCustomSubcategories(prefRow?.custom_subcategories),
     accounts,
     transactions,
     lots,
@@ -594,7 +681,27 @@ export function mapRemoteRowsToCloudSnapshot(raw: RawCloudTables): CloudSnapshot
     notes,
     debts,
     documents,
+    watchlist,
   };
+}
+
+function mergeCustomSubcategories(
+  remote?: Record<string, string[]>,
+  local?: Record<string, string[]>,
+): Record<string, string[]> | undefined {
+  if (!remote && !local) return undefined;
+  const out: Record<string, string[]> = {};
+  const keys = new Set([...Object.keys(remote ?? {}), ...Object.keys(local ?? {})]);
+  for (const k of keys) {
+    const merged = [...(remote?.[k] ?? [])];
+    for (const item of local?.[k] ?? []) {
+      if (!merged.some((x) => x.toLocaleLowerCase('tr-TR') === item.toLocaleLowerCase('tr-TR'))) {
+        merged.push(item);
+      }
+    }
+    if (merged.length > 0) out[k] = merged;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export function applyCloudSnapshotToLocal(local: AurumData, cloud: CloudSnapshot): AurumData {
@@ -629,6 +736,7 @@ export function applyCloudSnapshotToLocal(local: AurumData, cloud: CloudSnapshot
       name: cloud.profileName !== undefined ? cloud.profileName : local.profile.name,
       theme: cloud.theme ?? local.profile.theme,
       hideBalances: cloud.hideBalances ?? local.profile.hideBalances,
+      customSubcategories: cloud.customSubcategories ?? local.profile.customSubcategories,
     },
     accounts,
     transactions: cloud.transactions,
@@ -639,6 +747,7 @@ export function applyCloudSnapshotToLocal(local: AurumData, cloud: CloudSnapshot
     notes: cloud.notes,
     debts: cloud.debts,
     documents,
+    watchlist: cloud.watchlist,
   };
 }
 
@@ -664,7 +773,6 @@ export function mergeCloudAndLocalData(local: AurumData, cloud: CloudSnapshot): 
   for (const a of local.accounts) {
     if (!remoteAccountsById.has(a.id)) accounts.push(a);
   }
-  // Mevcut hesaplarda cihaz içi ekstra alanlar korunur
   for (let i = 0; i < accounts.length; i++) {
     const prev = localAccountsById.get(accounts[i]!.id);
     if (prev) {
@@ -707,6 +815,7 @@ export function mergeCloudAndLocalData(local: AurumData, cloud: CloudSnapshot): 
       name: cloud.profileName || local.profile.name,
       theme: local.profile.theme,
       hideBalances: local.profile.hideBalances,
+      customSubcategories: mergeCustomSubcategories(cloud.customSubcategories, local.profile.customSubcategories),
     },
     accounts,
     recurring: unionById(applied.recurring, local.recurring),
@@ -717,5 +826,6 @@ export function mergeCloudAndLocalData(local: AurumData, cloud: CloudSnapshot): 
     goalContributions: unionById(applied.goalContributions, local.goalContributions),
     notes: unionById(applied.notes, local.notes),
     documents,
+    watchlist: unionById(applied.watchlist, local.watchlist ?? []),
   };
 }

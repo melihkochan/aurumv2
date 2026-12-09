@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { CalendarClock, ChevronDown, ChevronRight, ChevronUp, Plus, RefreshCw, Trash2 } from 'lucide-react-native';
+import { CalendarClock, ChevronDown, ChevronRight, ChevronUp, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { AccountCard } from '@/components/AccountCard';
@@ -33,14 +33,21 @@ export default function KasaScreen() {
   const c = useColors();
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
+  const kasaTabIntent = useUi((s) => s.kasaTabIntent);
+  const setKasaTabIntent = useUi((s) => s.setKasaTabIntent);
   const [tab, setTab] = useState<Tab>(
-    params.tab === 'assets' || params.tab === 'debts' ? params.tab : 'accounts',
+    kasaTabIntent ?? (params.tab === 'assets' || params.tab === 'debts' ? params.tab : 'accounts'),
   );
   useEffect(() => {
+    if (kasaTabIntent) {
+      setTab(kasaTabIntent);
+      setKasaTabIntent(null);
+      return;
+    }
     if (params.tab === 'accounts' || params.tab === 'assets' || params.tab === 'debts') {
       setTab(params.tab);
     }
-  }, [params.tab]);
+  }, [kasaTabIntent, params.tab, setKasaTabIntent]);
 
   const accounts = useAurum((s) => s.accounts);
   const transactions = useAurum((s) => s.transactions);
@@ -57,6 +64,7 @@ export default function KasaScreen() {
   const refreshMarket = useMarketSync((s) => s.refresh);
   const hidden = useAurum((s) => s.profile.hideBalances);
   const openAdd = useUi((s) => s.openAdd);
+  const openEditLot = useUi((s) => s.openEditLot);
   const openAccount = useUi((s) => s.openAccount);
   const openDebt = useUi((s) => s.openDebt);
   const openDebtPayment = useUi((s) => s.openDebtPayment);
@@ -669,7 +677,18 @@ export default function KasaScreen() {
                         <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
                           <View style={{ flex: 1 }}>
                             <SecondaryButton
-                              label="Detaya git"
+                              label="Düzenle"
+                              small
+                              icon={<Pencil size={13} color={c.text} />}
+                              onPress={() => {
+                                setOpenLot(null);
+                                openEditLot(l.id);
+                              }}
+                            />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <SecondaryButton
+                              label="Detay"
                               small
                               icon={<ChevronRight size={14} color={c.text} />}
                               onPress={() => {
@@ -680,7 +699,7 @@ export default function KasaScreen() {
                           </View>
                           <View style={{ flex: 1 }}>
                             <GoldButton
-                              label="Lotu sil"
+                              label="Sil"
                               variant="danger"
                               small
                               icon={<Trash2 size={14} color={c.neg} />}
@@ -857,6 +876,22 @@ export default function KasaScreen() {
                         {debt.payments.length} kayıt
                       </AText>
                     </Pressable>
+                    <Pressable
+                      onPress={() => openDebt(debt.id)}
+                      accessibilityLabel="Borcu düzenle"
+                      style={{
+                        paddingHorizontal: 12,
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        borderRadius: RADIUS.md,
+                        backgroundColor: c.surface2,
+                        borderWidth: 1,
+                        borderColor: c.border,
+                        minHeight: 38,
+                      }}
+                    >
+                      <Pencil size={14} color={c.text} />
+                    </Pressable>
                   </View>
 
                   {expanded ? (
@@ -866,51 +901,80 @@ export default function KasaScreen() {
                           Henüz ödeme kaydı yok.
                         </AText>
                       ) : (
-                        debt.payments.map((p) => (
-                          <View
-                            key={p.id}
-                            style={{
-                              flexDirection: 'row',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 8,
-                              paddingHorizontal: 12,
-                              paddingVertical: 10,
-                              borderRadius: RADIUS.sm,
-                              backgroundColor: c.surface2,
-                            }}
-                          >
-                            <View style={{ flex: 1, gap: 2 }}>
-                              <AText weight="semibold" style={{ fontSize: 13 }}>
-                                {isTry
-                                  ? formatMoney(p.totalPaidMinor, { decimals: false, hidden })
-                                  : `${formatQuantity(p.quantity)} ${meta!.unit} × ${formatMoney(p.unitPriceMinor, { decimals: false, hidden })}`}
-                              </AText>
-                              <AText weight="medium" muted style={{ fontSize: 11.5 }}>
-                                {dayLabelTR(p.occurredOn, d.today)}
-                                {p.note ? ` · ${p.note}` : ''}
-                              </AText>
-                            </View>
-                            <AText weight="bold" tabular style={{ fontSize: 13 }}>
-                              {formatMoney(p.totalPaidMinor, { decimals: false, hidden })}
-                            </AText>
-                            <Pressable
-                              onPress={() => aurumStore.getState().deleteDebtPayment(debt.id, p.id)}
-                              accessibilityLabel="Ödemeyi sil"
-                              style={{ padding: 4 }}
+                        debt.payments.map((p) => {
+                          const acc = p.fundingAccountId ? accounts.find((a) => a.id === p.fundingAccountId) : undefined;
+                          const sourceTag =
+                            p.paymentSource === 'portfolio'
+                              ? 'Portföyden'
+                              : acc
+                                ? acc.name
+                                : undefined;
+                          return (
+                            <View
+                              key={p.id}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                                paddingHorizontal: 12,
+                                paddingVertical: 10,
+                                borderRadius: RADIUS.sm,
+                                backgroundColor: c.surface2,
+                              }}
                             >
-                              <Trash2 size={14} color={c.neg} />
-                            </Pressable>
-                          </View>
-                        ))
+                              <View style={{ flex: 1, gap: 2 }}>
+                                <AText weight="semibold" style={{ fontSize: 13 }}>
+                                  {isTry
+                                    ? formatMoney(p.totalPaidMinor, { decimals: false, hidden })
+                                    : `${formatQuantity(p.quantity)} ${meta!.unit} × ${formatMoney(p.unitPriceMinor, { decimals: false, hidden })}`}
+                                </AText>
+                                <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                                  {dayLabelTR(p.occurredOn, d.today)}
+                                  {sourceTag ? ` · ${sourceTag}` : ''}
+                                  {p.note ? ` · ${p.note}` : ''}
+                                </AText>
+                              </View>
+                              <AText weight="bold" tabular style={{ fontSize: 13 }}>
+                                {formatMoney(p.totalPaidMinor, { decimals: false, hidden })}
+                              </AText>
+                              <Pressable
+                                onPress={() => openDebtPayment(debt.id, p.id)}
+                                accessibilityLabel="Ödemeyi düzenle"
+                                style={{ padding: 4 }}
+                              >
+                                <Pencil size={14} color={c.muted} />
+                              </Pressable>
+                              <Pressable
+                                onPress={() => aurumStore.getState().deleteDebtPayment(debt.id, p.id)}
+                                accessibilityLabel="Ödemeyi sil"
+                                style={{ padding: 4 }}
+                              >
+                                <Trash2 size={14} color={c.neg} />
+                              </Pressable>
+                            </View>
+                          );
+                        })
                       )}
-                      <GoldButton
-                        label="Borç kaydını sil"
-                        variant="danger"
-                        small
-                        icon={<Trash2 size={14} color={c.neg} />}
-                        onPress={() => aurumStore.getState().deleteDebt(debt.id)}
-                      />
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <View style={{ flex: 1 }}>
+                          <SecondaryButton
+                            label="Borcu düzenle"
+                            small
+                            icon={<Pencil size={13} color={c.text} />}
+                            onPress={() => openDebt(debt.id)}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <GoldButton
+                            label="Borcu sil"
+                            variant="danger"
+                            small
+                            icon={<Trash2 size={14} color={c.neg} />}
+                            onPress={() => aurumStore.getState().deleteDebt(debt.id)}
+                          />
+                        </View>
+                      </View>
                     </View>
                   ) : null}
                 </Panel>

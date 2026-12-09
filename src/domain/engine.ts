@@ -60,6 +60,7 @@ export function accountBalances(
   for (const debt of debts) {
     for (const p of debt.payments) {
       if (!p.fundingAccountId || !(p.fundingAccountId in balances)) continue;
+      if (p.paymentSource === 'portfolio') continue;
       const paid = Math.max(0, p.totalPaidMinor);
       balances[p.fundingAccountId]! += debt.direction === 'owed' ? paid : -paid;
     }
@@ -75,6 +76,18 @@ export function computeNetFromDeductions(
   const totalDeductionsMinor = deductions.reduce((sum, d) => sum + Math.max(0, d.amountMinor), 0);
   const netMinor = Math.max(0, grossMinor - totalDeductionsMinor);
   return { totalDeductionsMinor, netMinor };
+}
+
+/**
+ * Kullanıcının eline geçen net tutar üzerinden bilgi amaçlı kesintilerle kesintisiz brüt tutarı hesaplar.
+ * Hesaba giren net (`netMinor`) asla azaltılmaz.
+ */
+export function computeGrossFromNet(
+  netMinor: number,
+  deductions: readonly TransactionDeduction[],
+): { totalDeductionsMinor: number; grossMinor: number } {
+  const totalDeductionsMinor = deductions.reduce((sum, d) => sum + Math.max(0, d.amountMinor), 0);
+  return { totalDeductionsMinor, grossMinor: Math.max(0, netMinor) + totalDeductionsMinor };
 }
 
 /* ------------------------------------------------------------------ */
@@ -99,9 +112,12 @@ export interface ValuedHolding extends Holding {
 const EPS = 1e-9;
 
 export function computeHoldings(lots: readonly AssetLot[]): Holding[] {
-  const sorted = [...lots].sort((a, b) =>
-    a.occurredOn === b.occurredOn ? a.createdAt.localeCompare(b.createdAt) : a.occurredOn.localeCompare(b.occurredOn),
-  );
+  const sorted = [...lots].sort((a, b) => {
+    if (a.occurredOn !== b.occurredOn) return a.occurredOn.localeCompare(b.occurredOn);
+    if (a.createdAt !== b.createdAt) return a.createdAt.localeCompare(b.createdAt);
+    if (a.side !== b.side) return a.side === 'buy' ? -1 : 1;
+    return 0;
+  });
   const map = new Map<AssetKey, Holding>();
 
   for (const lot of sorted) {
@@ -278,6 +294,124 @@ export function categoryBreakdown(
       };
     })
     .sort((a, b) => b.amountMinor - a.amountMinor);
+}
+
+export interface SubcategoryShare {
+  label: string;
+  amountMinor: number;
+  count: number;
+  share: number;
+}
+
+/**
+ * Seçili ay ve kategori içindeki alt kalem (İnternet, Su, Ekmek, Kola...) dağılımını çıkarır.
+ * Varsa ürün satırlarını (`lineItems`), yoksa `subcategory` veya işlem notunu kullanır.
+ */
+export function subcategoryBreakdown(
+  txs: readonly Transaction[],
+  month: string,
+  categoryId: string,
+): SubcategoryShare[] {
+  const agg = new Map<string, { label: string; amountMinor: number; count: number }>();
+  let total = 0;
+
+  const addEntry = (rawLabel: string, amountMinor: number) => {
+    if (amountMinor <= 0) return;
+    const label = rawLabel.trim() || 'Diğer';
+    const key = label.toLocaleLowerCase('tr-TR');
+    const cur = agg.get(key) ?? { label, amountMinor: 0, count: 0 };
+    cur.amountMinor += amountMinor;
+    cur.count += 1;
+    agg.set(key, cur);
+    total += amountMinor;
+  };
+
+  for (const tx of txs) {
+    if (tx.kind !== 'expense' || tx.status !== 'done' || monthKey(tx.occurredOn) !== month) continue;
+    const resolvedCat = tx.categoryId || 'other';
+    if (resolvedCat !== categoryId) continue;
+
+    if (tx.lineItems && tx.lineItems.length > 0) {
+      let itemSum = 0;
+      for (const item of tx.lineItems) {
+        const amt = Math.max(0, item.amountMinor);
+        itemSum += amt;
+        addEntry(item.label, amt);
+      }
+      if (tx.amountMinor > itemSum) {
+        addEntry(tx.subcategory || tx.note || 'Diğer', tx.amountMinor - itemSum);
+      }
+    } else {
+      addEntry(tx.subcategory || tx.note || 'Diğer', tx.amountMinor);
+    }
+  }
+
+  return [...agg.values()]
+    .map((entry) => ({
+      ...entry,
+      share: total > 0 ? entry.amountMinor / total : 0,
+    }))
+    .sort((a, b) => b.amountMinor - a.amountMinor);
+}
+
+export interface MonthlyOutflowBreakdown {
+  expenseMinor: number;
+  debtPaidCashMinor: number;
+  debtPaidPortfolioMinor: number;
+  debtPaidTotalMinor: number;
+  debtCollectedMinor: number;
+  assetBuyMinor: number;
+  assetSellMinor: number;
+  totalCashOutMinor: number;
+}
+
+/**
+ * Aylık giderlerin yanında altın/döviz alışları ve nakit/portföy borç ödemelerini de özetler.
+ * Portföyden düşülen borç ödemeleri çift nakit çıkışı olarak sayılmaz.
+ */
+export function monthlyOutflowBreakdown(
+  txs: readonly Transaction[],
+  debts: readonly DebtRecord[],
+  lots: readonly AssetLot[],
+  month: string,
+): MonthlyOutflowBreakdown {
+  const cf = monthlyCashflow(txs, month);
+  let debtPaidCashMinor = 0;
+  let debtPaidPortfolioMinor = 0;
+  let debtCollectedMinor = 0;
+  let assetBuyMinor = 0;
+  let assetSellMinor = 0;
+
+  for (const debt of debts) {
+    for (const p of debt.payments) {
+      if (monthKey(p.occurredOn) !== month) continue;
+      const paid = Math.max(0, p.totalPaidMinor);
+      if (debt.direction === 'owe') {
+        if (p.paymentSource === 'portfolio') debtPaidPortfolioMinor += paid;
+        else debtPaidCashMinor += paid;
+      } else {
+        debtCollectedMinor += paid;
+      }
+    }
+  }
+
+  for (const lot of lots) {
+    if (monthKey(lot.occurredOn) !== month) continue;
+    const total = Math.max(0, lotTotalMinor(lot));
+    if (lot.side === 'buy') assetBuyMinor += total;
+    else assetSellMinor += total;
+  }
+
+  return {
+    expenseMinor: cf.expenseMinor,
+    debtPaidCashMinor,
+    debtPaidPortfolioMinor,
+    debtPaidTotalMinor: debtPaidCashMinor + debtPaidPortfolioMinor,
+    debtCollectedMinor,
+    assetBuyMinor,
+    assetSellMinor,
+    totalCashOutMinor: cf.expenseMinor + debtPaidCashMinor + assetBuyMinor,
+  };
 }
 
 export interface MonthPoint {

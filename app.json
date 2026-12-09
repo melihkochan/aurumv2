@@ -31,9 +31,10 @@
         "backgroundColor": "#101113"
       },
       "permissions": [
-        "USE_BIOMETRIC",
-        "USE_FINGERPRINT",
-        "CAMERA"
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "web": {
@@ -64,6 +65,17 @@
       ],
       "expo-sharing",
       "expo-notifications"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "44966269-96c5-4d4a-93b0-a334f417e5ac"
+      }
+    },
+    "owner": "melihkochan1"
   }
 }

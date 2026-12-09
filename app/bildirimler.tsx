@@ -214,6 +214,7 @@ export default function BildirimlerScreen() {
                   if (ev.kind === 'card_due' && ev.accountId) {
                     router.push({ pathname: '/hesap/[id]', params: { id: ev.accountId } });
                   } else if (ev.kind === 'debt_owe' || ev.kind === 'debt_owed') {
+                    useUi.getState().setKasaTabIntent('debts');
                     router.push('/kasa?tab=debts');
                   } else {
                     router.push('/takvim');

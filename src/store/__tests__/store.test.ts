@@ -83,12 +83,13 @@ describe('Aurum store', () => {
       categoryId: 'salary',
       occurredOn: todayISO(),
     });
-    store.getState().updateTransactionDeductions(tx.id, 7_500_000, [
+    store.getState().updateTransactionDeductions(tx.id, 5_770_000, [
       { id: 'd1', label: 'İcra', amountMinor: 1_450_000 },
       { id: 'd2', label: 'BES', amountMinor: 280_000 },
     ]);
     const updatedTx = store.getState().transactions[0]!;
     expect(updatedTx.amountMinor).toBe(5_770_000);
+    expect(updatedTx.grossMinor).toBe(7_500_000);
     expect(updatedTx.deductions).toHaveLength(2);
 
     const debt = store.getState().addDebt({

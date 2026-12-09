@@ -263,7 +263,10 @@ export default function OzetScreen() {
         </Pressable>
 
         <Pressable
-          onPress={() => router.push('/kasa?tab=debts')}
+          onPress={() => {
+            useUi.getState().setKasaTabIntent('debts');
+            router.push('/kasa?tab=debts');
+          }}
           style={({ pressed }) => ({
             flexDirection: 'row',
             alignItems: 'center',
@@ -363,7 +366,7 @@ export default function OzetScreen() {
         >
           <FileText size={14} color={c.muted} strokeWidth={1.9} />
           <AText weight="semibold" style={{ fontSize: 12.5 }}>
-            Notlar
+            Notlar &amp; Liste
           </AText>
         </Pressable>
       </ScrollView>

@@ -7,11 +7,12 @@ import { DatePickerField } from '@/components/ui/DatePickerField';
 import { GoldButton } from '@/components/ui/Parts';
 import { Sheet } from '@/components/ui/Sheet';
 import { iconFor } from '@/components/ui/TintIcon';
+import { getSubcategoriesForCategory } from '@/domain/categories';
 import { todayISO } from '@/domain/dates';
-import { computeHoldings, computeNetFromDeductions } from '@/domain/engine';
+import { computeGrossFromNet, computeHoldings } from '@/domain/engine';
 import { ASSET_ORDER, ASSETS } from '@/domain/market';
 import { formatMoney, formatQuantity, parseAmountToMinor } from '@/domain/money';
-import type { AssetKey, LotSide, TransactionDeduction } from '@/domain/types';
+import type { AssetKey, LotSide, TransactionDeduction, TransactionLineItem } from '@/domain/types';
 import { success, tap } from '@/lib/haptics';
 import { uid } from '@/store/createAurumStore';
 import { aurumStore, useAurum } from '@/store/useAurum';
@@ -21,7 +22,7 @@ import { RADIUS } from '@/theme/radius';
 import { SPACING } from '@/theme/spacing';
 import { FONT_FAMILY } from '@/theme/typography';
 
-const DEDUCTION_PRESETS = ['İcra', 'BES', 'Avans', 'Vergi'] as const;
+const DEDUCTION_PRESETS = ['İcra', 'SGK / Vergi', 'BES', 'Avans'] as const;
 
 const MODES: ReadonlyArray<{ key: AddMode; label: string }> = [
   { key: 'expense', label: 'Gider' },
@@ -37,7 +38,7 @@ const TITLES: Record<AddMode, string> = {
   asset: 'Altın / Döviz işlemi',
 };
 
-function priceToInput(minor: number | undefined): string {
+function minorToInput(minor: number | undefined): string {
   if (!minor) return '';
   return (minor / 100).toFixed(2).replace('.', ',');
 }
@@ -52,6 +53,8 @@ export function AddSheet() {
   const mode = useUi((s) => s.addMode);
   const addAssetKey = useUi((s) => s.addAssetKey);
   const addAssetSide = useUi((s) => s.addAssetSide);
+  const editingTxId = useUi((s) => s.editingTxId);
+  const editingLotId = useUi((s) => s.editingLotId);
   const close = useUi((s) => s.close);
   const openAdd = useUi((s) => s.openAdd);
   const showToast = useUi((s) => s.showToast);
@@ -59,13 +62,39 @@ export function AddSheet() {
   const accounts = useAurum((s) => s.accounts);
   const activeAccounts = useMemo(() => accounts.filter((a) => !a.archived), [accounts]);
   const categories = useAurum((s) => s.categories);
-  const prices = useAurum((s) => s.prices);
+  const transactions = useAurum((s) => s.transactions);
   const lots = useAurum((s) => s.lots);
+  const prices = useAurum((s) => s.prices);
+  const customSubcategories = useAurum((s) => s.profile.customSubcategories);
+
+  const editingTx = useMemo(
+    () => (editingTxId ? transactions.find((t) => t.id === editingTxId) : undefined),
+    [editingTxId, transactions],
+  );
+  const editingLot = useMemo(
+    () => (editingLotId ? lots.find((l) => l.id === editingLotId) : undefined),
+    [editingLotId, lots],
+  );
+  const isEditing = Boolean(editingTx || editingLot);
+
+  const effectiveMode: AddMode = editingLot
+    ? 'asset'
+    : editingTx
+      ? editingTx.kind
+      : mode;
 
   const today = todayISO();
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [subcategory, setSubcategory] = useState('');
+  const [customSubOpen, setCustomSubOpen] = useState(false);
+  const [customSubInput, setCustomSubInput] = useState('');
+  const [lineItemsOpen, setLineItemsOpen] = useState(false);
+  const [lineItems, setLineItems] = useState<TransactionLineItem[]>([]);
+  const [itemLabel, setItemLabel] = useState('');
+  const [itemAmount, setItemAmount] = useState('');
+
   const [accountId, setAccountId] = useState('');
   const [toAccountId, setToAccountId] = useState('');
   const [date, setDate] = useState(today);
@@ -83,62 +112,123 @@ export function AddSheet() {
   const [error, setError] = useState('');
 
   const kindCategories = useMemo(
-    () => categories.filter((cat) => cat.kind === (mode === 'income' ? 'income' : 'expense')),
-    [categories, mode],
+    () => categories.filter((cat) => cat.kind === (effectiveMode === 'income' ? 'income' : 'expense')),
+    [categories, effectiveMode],
+  );
+
+  const availableSubcategories = useMemo(
+    () => getSubcategoriesForCategory(categoryId, customSubcategories),
+    [categoryId, customSubcategories],
   );
 
   useEffect(() => {
     if (!visible) return;
-    setAmount('');
-    setNote('');
-    setDate(todayISO());
+    setError('');
     setRepeat(false);
     setInstallments('');
-    setQty('');
-    setSide('buy');
-    setFunding(null);
+    setCustomSubOpen(false);
+    setCustomSubInput('');
+    setItemLabel('');
+    setItemAmount('');
     setDeductionsOpen(false);
-    setDeductions([]);
     setDedLabel('İcra');
     setDedAmount('');
-    setError('');
-    setAccountId(activeAccounts[0]?.id ?? accounts[0]?.id ?? '');
-    setToAccountId(activeAccounts[1]?.id ?? accounts[1]?.id ?? accounts[0]?.id ?? '');
+
+    if (editingLot) {
+      setAssetKey(editingLot.assetKey);
+      setSide(editingLot.side);
+      setQty(String(editingLot.quantity).replace('.', ','));
+      setUnitPrice(minorToInput(editingLot.unitPriceMinor));
+      setFunding(editingLot.fundingAccountId ?? null);
+      setDate(editingLot.occurredOn);
+      setNote(editingLot.note ?? '');
+      return;
+    }
+
+    if (editingTx) {
+      setAmount(minorToInput(editingTx.amountMinor));
+      setNote(editingTx.note ?? '');
+      setCategoryId(editingTx.categoryId ?? '');
+      setSubcategory(editingTx.subcategory ?? '');
+      setLineItems(editingTx.lineItems ?? []);
+      setLineItemsOpen(Boolean(editingTx.lineItems && editingTx.lineItems.length > 0));
+      setAccountId(editingTx.accountId);
+      setToAccountId(editingTx.toAccountId ?? activeAccounts[1]?.id ?? accounts[0]?.id ?? '');
+      setDate(editingTx.occurredOn);
+      setDeductions(editingTx.deductions ?? []);
+      return;
+    }
+
+    setAmount('');
+    setNote('');
+    setSubcategory('');
+    setLineItems([]);
+    setLineItemsOpen(false);
+    setDate(todayISO());
+    setQty('');
     const initialAsset = addAssetKey ?? 'quarterGold';
     setSide(addAssetSide ?? 'buy');
     setAssetKey(initialAsset);
-    setUnitPrice(priceToInput(prices[initialAsset]));
+    setUnitPrice(minorToInput(prices[initialAsset]));
+    setFunding(null);
+    setDeductions([]);
+    setAccountId(activeAccounts[0]?.id ?? accounts[0]?.id ?? '');
+    setToAccountId(activeAccounts[1]?.id ?? accounts[1]?.id ?? accounts[0]?.id ?? '');
+    setCategoryId(kindCategories[0]?.id ?? '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible]);
+  }, [visible, editingTxId, editingLotId]);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || isEditing) return;
     setCategoryId(kindCategories[0]?.id ?? '');
+    setSubcategory('');
+    setLineItems([]);
+    setLineItemsOpen(false);
     setError('');
     setRepeat(false);
-  }, [visible, mode, kindCategories]);
+  }, [visible, mode, kindCategories, isEditing]);
 
   const pickAsset = (key: AssetKey) => {
     setAssetKey(key);
-    setUnitPrice(priceToInput(prices[key]));
+    setUnitPrice(minorToInput(prices[key]));
   };
 
   const qtyNum = Number(qty.replace(',', '.')) || 0;
   const unitMinor = parseAmountToMinor(unitPrice);
   const lotTotal = Math.round(qtyNum * unitMinor);
-  const heldQty = computeHoldings(lots).find((h) => h.assetKey === assetKey)?.quantity ?? 0;
+  const heldQtyRaw = computeHoldings(lots).find((h) => h.assetKey === assetKey)?.quantity ?? 0;
+  const heldQty =
+    editingLot && editingLot.assetKey === assetKey && editingLot.side === 'sell'
+      ? heldQtyRaw + editingLot.quantity
+      : heldQtyRaw;
 
   const isFuture = date > today;
+  const lineItemsTotal = lineItems.reduce((s, x) => s + x.amountMinor, 0);
 
   const submit = () => {
     const store = aurumStore.getState();
     setError('');
 
-    if (mode === 'asset') {
+    if (effectiveMode === 'asset') {
       if (qtyNum <= 0) return setError('Miktar gir.');
       if (unitMinor <= 0) return setError('Birim fiyat gir.');
       if (side === 'sell' && qtyNum > heldQty + 1e-9) {
         return setError(`Elinde sadece ${formatQuantity(heldQty)} ${ASSETS[assetKey].unit} var.`);
+      }
+      if (editingLot) {
+        store.updateLot(editingLot.id, {
+          assetKey,
+          side,
+          quantity: qtyNum,
+          unitPriceMinor: unitMinor,
+          occurredOn: date,
+          note: note.trim() || undefined,
+          fundingAccountId: funding ?? undefined,
+        });
+        Keyboard.dismiss();
+        success();
+        showToast('Varlık kaydı güncellendi');
+        return close();
       }
       store.addLot({
         assetKey,
@@ -155,12 +245,28 @@ export function AddSheet() {
       return close();
     }
 
-    const amountMinor = parseAmountToMinor(amount);
+    const parsedAmount = parseAmountToMinor(amount);
+    const amountMinor = parsedAmount > 0 ? parsedAmount : effectiveMode === 'expense' ? lineItemsTotal : 0;
     if (amountMinor <= 0) return setError('Tutar gir.');
     if (!accountId) return setError('Hesap seç.');
 
-    if (mode === 'transfer') {
+    if (effectiveMode === 'transfer') {
       if (!toAccountId || toAccountId === accountId) return setError('Farklı iki hesap seç.');
+      if (editingTx) {
+        store.updateTransaction(editingTx.id, {
+          kind: 'transfer',
+          amountMinor,
+          accountId,
+          toAccountId,
+          note: note.trim() || undefined,
+          occurredOn: date,
+          status: isFuture ? 'planned' : 'done',
+        });
+        Keyboard.dismiss();
+        success();
+        showToast('Transfer güncellendi');
+        return close();
+      }
       store.addTransaction({
         kind: 'transfer',
         amountMinor,
@@ -176,19 +282,39 @@ export function AddSheet() {
       return close();
     }
 
-    const kind = mode === 'income' ? 'income' : 'expense';
+    const kind = effectiveMode === 'income' ? 'income' : 'expense';
     const catName = kindCategories.find((x) => x.id === categoryId)?.name ?? (kind === 'income' ? 'Gelir' : 'Gider');
     const hasDeductions = kind === 'income' && deductions.length > 0;
-    const { netMinor } = hasDeductions
-      ? computeNetFromDeductions(amountMinor, deductions)
-      : { netMinor: amountMinor };
+    const { grossMinor } = hasDeductions
+      ? computeGrossFromNet(amountMinor, deductions)
+      : { grossMinor: amountMinor };
+
+    if (editingTx) {
+      store.updateTransaction(editingTx.id, {
+        kind,
+        amountMinor,
+        grossMinor: hasDeductions ? grossMinor : undefined,
+        deductions: hasDeductions ? deductions : undefined,
+        accountId,
+        categoryId: categoryId || undefined,
+        subcategory: kind === 'expense' ? (subcategory.trim() || undefined) : undefined,
+        lineItems: kind === 'expense' && lineItems.length > 0 ? lineItems : undefined,
+        note: note.trim() || undefined,
+        occurredOn: date,
+        status: isFuture ? 'planned' : 'done',
+      });
+      Keyboard.dismiss();
+      success();
+      showToast('İşlem güncellendi');
+      return close();
+    }
 
     if (repeat) {
       const n = Number(installments);
       store.addRecurring({
         kind,
-        name: note.trim() || catName,
-        amountMinor: netMinor,
+        name: note.trim() || subcategory.trim() || catName,
+        amountMinor,
         accountId,
         categoryId: categoryId || undefined,
         frequency: 'monthly',
@@ -199,11 +325,13 @@ export function AddSheet() {
     } else {
       store.addTransaction({
         kind,
-        amountMinor: netMinor,
-        grossMinor: hasDeductions ? amountMinor : undefined,
+        amountMinor,
+        grossMinor: hasDeductions ? grossMinor : undefined,
         deductions: hasDeductions ? deductions : undefined,
         accountId,
         categoryId: categoryId || undefined,
+        subcategory: kind === 'expense' ? (subcategory.trim() || undefined) : undefined,
+        lineItems: kind === 'expense' && lineItems.length > 0 ? lineItems : undefined,
         note: note.trim() || undefined,
         occurredOn: date,
         status: isFuture ? 'planned' : 'done',
@@ -224,7 +352,7 @@ export function AddSheet() {
   };
 
   const rawIncomeMinor = parseAmountToMinor(amount);
-  const incomeCalc = computeNetFromDeductions(rawIncomeMinor, deductions);
+  const incomeCalc = computeGrossFromNet(rawIncomeMinor, deductions);
 
   const AccountChips = ({
     value,
@@ -252,6 +380,11 @@ export function AddSheet() {
   );
 
   const amountWidth = Math.min(250, Math.max(84, (amount || '0').length * 26 + 24));
+  const sheetTitle = editingLot
+    ? 'Varlık kaydını düzenle'
+    : editingTx
+      ? 'İşlemi düzenle'
+      : TITLES[effectiveMode];
 
   const footer = (
     <>
@@ -260,23 +393,29 @@ export function AddSheet() {
           {error}
         </AText>
       ) : null}
-      <GoldButton label="Kaydet" onPress={submit} />
+      <GoldButton label={isEditing ? 'Değişiklikleri kaydet' : 'Kaydet'} onPress={submit} />
     </>
   );
 
   return (
-    <Sheet visible={visible} title={TITLES[mode]} onClose={close} footer={footer}>
-      <Segmented options={MODES} value={mode} onChange={(m) => openAdd(m)} />
+    <Sheet visible={visible} title={sheetTitle} onClose={close} footer={footer}>
+      {!isEditing ? <Segmented options={MODES} value={effectiveMode} onChange={(m) => openAdd(m)} /> : null}
 
-      {mode !== 'asset' ? (
+      {effectiveMode !== 'asset' ? (
         <View
           style={{
             alignItems: 'center',
             paddingVertical: SPACING.md,
             borderBottomWidth: 1,
             borderBottomColor: c.border,
+            gap: 4,
           }}
         >
+          {effectiveMode === 'income' ? (
+            <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+              Hesaba yatan net tutar
+            </AText>
+          ) : null}
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
             <AText weight="bold" style={{ fontSize: 28, color: c.muted }}>
               ₺
@@ -286,7 +425,7 @@ export function AddSheet() {
               onChangeText={(t) => setAmount(cleanNumber(t))}
               keyboardType="decimal-pad"
               returnKeyType="done"
-              placeholder="0"
+              placeholder={effectiveMode === 'expense' && lineItemsTotal > 0 ? minorToInput(lineItemsTotal) : '0'}
               placeholderTextColor={c.placeholder}
               accessibilityLabel="Tutar"
               style={
@@ -295,7 +434,7 @@ export function AddSheet() {
                   fontSize: 40,
                   letterSpacing: -1,
                   textAlign: 'center',
-                  color: mode === 'income' ? c.pos : mode === 'expense' ? c.text : c.gold,
+                  color: effectiveMode === 'income' ? c.pos : effectiveMode === 'expense' ? c.text : c.gold,
                   fontFamily: FONT_FAMILY.bold,
                   fontVariant: ['tabular-nums'],
                   ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
@@ -368,7 +507,7 @@ export function AddSheet() {
         </View>
       )}
 
-      {mode === 'expense' || mode === 'income' ? (
+      {effectiveMode === 'expense' || effectiveMode === 'income' ? (
         <View style={{ gap: SPACING.sm }}>
           <FieldLabel>Kategori</FieldLabel>
           <ChipRow>
@@ -384,6 +523,7 @@ export function AddSheet() {
                   onPress={() => {
                     tap();
                     setCategoryId(cat.id);
+                    setSubcategory('');
                   }}
                 />
               );
@@ -392,11 +532,180 @@ export function AddSheet() {
         </View>
       ) : null}
 
-      {mode === 'income' ? (
+      {/* Alt Kategori / Kalem (Fatura -> Su, İnternet; Market -> Ekmek, Kola...) */}
+      {effectiveMode === 'expense' && categoryId ? (
+        <View style={{ gap: SPACING.sm }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <FieldLabel>Alt kalem (opsiyonel)</FieldLabel>
+            <Pressable
+              onPress={() => {
+                tap();
+                setCustomSubOpen((v) => !v);
+              }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+            >
+              <Plus size={12} color={c.gold} />
+              <AText weight="semibold" style={{ fontSize: 11.5, color: c.gold }}>
+                Özel alt kalem
+              </AText>
+            </Pressable>
+          </View>
+          <ChipRow scroll>
+            {availableSubcategories.map((sub) => (
+              <Chip
+                key={sub}
+                label={sub}
+                active={subcategory === sub}
+                onPress={() => {
+                  tap();
+                  setSubcategory((cur) => (cur === sub ? '' : sub));
+                }}
+              />
+            ))}
+          </ChipRow>
+          {customSubOpen ? (
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+              <View style={{ flex: 1 }}>
+                <Field
+                  label="Yeni alt kalem"
+                  value={customSubInput}
+                  onChangeText={setCustomSubInput}
+                  placeholder="ör. Kola, Fiber İnternet"
+                />
+              </View>
+              <GoldButton
+                label="Ekle"
+                small
+                variant="soft"
+                onPress={() => {
+                  const clean = customSubInput.trim();
+                  if (!clean) return;
+                  tap();
+                  aurumStore.getState().addCustomSubcategory(categoryId, clean);
+                  setSubcategory(clean);
+                  setCustomSubInput('');
+                  setCustomSubOpen(false);
+                }}
+              />
+            </View>
+          ) : null}
+
+          {/* Tek İşlem İçinde Ürün / Kalem Kırılımı */}
+          <View style={{ gap: 8, marginTop: 2 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <AText weight="medium" muted style={{ fontSize: 12 }}>
+                Ürün / fiş kalemleri ({lineItems.length})
+              </AText>
+              <Pressable
+                onPress={() => {
+                  tap();
+                  setLineItemsOpen((v) => !v);
+                }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: RADIUS.pill,
+                  backgroundColor: c.goldSoft,
+                  borderWidth: 1,
+                  borderColor: c.goldBorder,
+                }}
+              >
+                <Plus size={12} color={c.gold} />
+                <AText weight="semibold" style={{ fontSize: 12, color: c.gold }}>
+                  {lineItemsOpen ? 'Gizle' : 'Kalem ekle'}
+                </AText>
+              </Pressable>
+            </View>
+
+            {lineItems.length > 0 ? (
+              <View
+                style={{
+                  gap: 6,
+                  padding: 12,
+                  borderRadius: RADIUS.md,
+                  backgroundColor: c.surface2,
+                  borderWidth: 1,
+                  borderColor: c.border,
+                }}
+              >
+                {lineItems.map((li) => (
+                  <View key={li.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <AText weight="semibold" style={{ fontSize: 13, flex: 1 }}>
+                      {li.label}
+                    </AText>
+                    <AText weight="semibold" tabular style={{ fontSize: 13 }}>
+                      {formatMoney(li.amountMinor, { decimals: false })}
+                    </AText>
+                    <Pressable onPress={() => setLineItems((prev) => prev.filter((x) => x.id !== li.id))} style={{ padding: 4 }}>
+                      <Trash2 size={13} color={c.neg} />
+                    </Pressable>
+                  </View>
+                ))}
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 6, borderTopWidth: 1, borderTopColor: c.border }}>
+                  <AText weight="medium" muted style={{ fontSize: 12 }}>
+                    Kalem toplamı
+                  </AText>
+                  <AText weight="bold" tabular style={{ fontSize: 13, color: c.gold }}>
+                    {formatMoney(lineItemsTotal)}
+                  </AText>
+                </View>
+              </View>
+            ) : null}
+
+            {lineItemsOpen ? (
+              <View
+                style={{
+                  gap: 10,
+                  padding: 12,
+                  borderRadius: RADIUS.md,
+                  backgroundColor: c.surface2,
+                  borderWidth: 1,
+                  borderColor: c.border,
+                }}
+              >
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={{ flex: 1.3 }}>
+                    <Field label="Ürün / kalem" value={itemLabel} onChangeText={setItemLabel} placeholder="ör. Kola, Ekmek" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Field
+                      label="Fiyat"
+                      suffix="₺"
+                      value={itemAmount}
+                      onChangeText={(t) => setItemAmount(cleanNumber(t))}
+                      keyboardType="decimal-pad"
+                      placeholder="55"
+                    />
+                  </View>
+                </View>
+                <GoldButton
+                  label="Kaleme ekle"
+                  small
+                  variant="soft"
+                  onPress={() => {
+                    const m = parseAmountToMinor(itemAmount);
+                    const lbl = itemLabel.trim();
+                    if (!lbl || m <= 0) return;
+                    tap();
+                    setLineItems((prev) => [...prev, { id: uid('li'), label: lbl, amountMinor: m }]);
+                    setItemLabel('');
+                    setItemAmount('');
+                  }}
+                />
+              </View>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
+
+      {effectiveMode === 'income' ? (
         <View style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <AText weight="medium" muted style={{ fontSize: 12 }}>
-              Kesintiler (İcra, BES, Avans...)
+              Kesintiler (bilgi amaçlı — net tutardan düşülmez)
             </AText>
             <Pressable
               onPress={() => {
@@ -455,11 +764,19 @@ export function AddSheet() {
                   borderTopColor: c.border,
                 }}
               >
-                <AText weight="semibold" style={{ fontSize: 12.5, color: c.gold }}>
+                <AText weight="semibold" muted style={{ fontSize: 12.5 }}>
+                  Kesintisiz normal maaş
+                </AText>
+                <AText weight="bold" tabular style={{ fontSize: 13.5, color: c.gold }}>
+                  {formatMoney(incomeCalc.grossMinor)}
+                </AText>
+              </View>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <AText weight="semibold" style={{ fontSize: 12.5, color: c.pos }}>
                   Hesaba yatan net
                 </AText>
                 <AText weight="bold" tabular style={{ fontSize: 14, color: c.pos }}>
-                  {formatMoney(incomeCalc.netMinor)}
+                  {formatMoney(rawIncomeMinor)}
                 </AText>
               </View>
             </View>
@@ -513,7 +830,7 @@ export function AddSheet() {
         </View>
       ) : null}
 
-      {mode === 'transfer' ? (
+      {effectiveMode === 'transfer' ? (
         <>
           <View style={{ gap: SPACING.sm }}>
             <FieldLabel>Nereden</FieldLabel>
@@ -524,14 +841,14 @@ export function AddSheet() {
             <AccountChips value={toAccountId} onChange={(id) => setToAccountId(id ?? '')} />
           </View>
         </>
-      ) : mode === 'asset' ? (
+      ) : effectiveMode === 'asset' ? (
         <View style={{ gap: SPACING.sm }}>
           <FieldLabel>{side === 'buy' ? 'Hangi hesaptan ödendi?' : 'Hangi hesaba yattı?'}</FieldLabel>
           <AccountChips value={funding} onChange={setFunding} allowNone />
         </View>
       ) : (
         <View style={{ gap: SPACING.sm }}>
-          <FieldLabel>{mode === 'income' ? 'Hangi hesaba?' : 'Hangi hesaptan?'}</FieldLabel>
+          <FieldLabel>{effectiveMode === 'income' ? 'Hangi hesaba?' : 'Hangi hesaptan?'}</FieldLabel>
           <AccountChips value={accountId} onChange={(id) => setAccountId(id ?? '')} />
         </View>
       )}
@@ -542,20 +859,20 @@ export function AddSheet() {
         onChange={(next) => next && setDate(next)}
         presetMode="past"
         hint={
-          isFuture && mode !== 'asset' && !repeat
+          isFuture && effectiveMode !== 'asset' && !repeat
             ? 'Gelecek tarihli — planlı olarak kaydedilir, tarihi gelince hesaba işler.'
             : undefined
         }
       />
 
       <Field
-        label={mode === 'asset' ? 'Not (opsiyonel)' : repeat ? 'Ad (ör. Maaş, Kira, Telefon taksiti)' : 'Not (opsiyonel)'}
+        label={effectiveMode === 'asset' ? 'Not (opsiyonel)' : repeat ? 'Ad (ör. Maaş, Kira, Telefon taksiti)' : 'Not (opsiyonel)'}
         value={note}
         onChangeText={setNote}
-        placeholder={mode === 'asset' ? 'Kuyumcu, banka…' : 'Açıklama'}
+        placeholder={effectiveMode === 'asset' ? 'Kuyumcu, banka…' : 'Açıklama'}
       />
 
-      {mode === 'expense' || mode === 'income' ? (
+      {!isEditing && (effectiveMode === 'expense' || effectiveMode === 'income') ? (
         <View style={{ gap: SPACING.md }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <View style={{ flex: 1, gap: 2 }}>
@@ -563,7 +880,7 @@ export function AddSheet() {
                 Her ay tekrarla
               </AText>
               <AText weight="medium" muted style={{ fontSize: 12 }}>
-                {mode === 'income' ? 'Maaş gibi düzenli gelirler' : 'Kira, fatura, taksit gibi düzenli giderler'}
+                {effectiveMode === 'income' ? 'Maaş gibi düzenli gelirler' : 'Kira, fatura, taksit gibi düzenli giderler'}
               </AText>
             </View>
             <Switch value={repeat} onValueChange={setRepeat} trackColor={{ false: c.surface3, true: c.gold }} thumbColor="#FFFFFF" />
@@ -579,7 +896,6 @@ export function AddSheet() {
           ) : null}
         </View>
       ) : null}
-
     </Sheet>
   );
 }

@@ -26,6 +26,7 @@ import { tap } from '@/lib/haptics';
 import { DEFAULT_REMINDERS } from '@/store/createAurumStore';
 import { aurumStore, useAurum } from '@/store/useAurum';
 import { useDerived } from '@/store/useDerived';
+import { useUi } from '@/store/useUi';
 import { useColors } from '@/theme/colors';
 import { RADIUS } from '@/theme/radius';
 import { SPACING } from '@/theme/spacing';
@@ -108,6 +109,7 @@ export default function TakvimScreen() {
     if (ev.kind === 'card_due' && ev.accountId) {
       router.push({ pathname: '/hesap/[id]', params: { id: ev.accountId } });
     } else if (ev.kind === 'debt_owe' || ev.kind === 'debt_owed') {
+      useUi.getState().setKasaTabIntent('debts');
       router.push('/kasa?tab=debts');
     } else {
       router.push('/islemler');
