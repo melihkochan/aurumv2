@@ -95,6 +95,37 @@ export const useMarketSync = create<MarketSyncState>((set, get) => ({
         error: null,
         providerName: snapshot.providerName,
       });
+
+      // Arka planda kayıtlı Altın / Döviz fiyat alarmlarını kontrol et
+      void (async () => {
+        try {
+          const { getSupabaseClient } = await import('@/lib/supabase/client');
+          const sb = getSupabaseClient();
+          const { data: userRes } = sb ? await sb.auth.getUser() : { data: { user: null } };
+          const uid = userRes.user?.id;
+          if (!uid) return;
+          const { evaluateTriggeredPriceAlerts } = await import('@/domain/priceAlerts');
+          const { fetchPriceAlerts, markPriceAlertTriggered, presentInstantNotification, dispatchPushEvent } =
+            await import('@/lib/pushNotifications');
+          const res = await fetchPriceAlerts(uid);
+          if (!res.supported || res.alerts.length === 0) return;
+          const hits = evaluateTriggeredPriceAlerts(res.alerts, mergedPrices);
+          for (const h of hits) {
+            await markPriceAlertTriggered(uid, h.alert.id);
+            await presentInstantNotification({ title: h.title, body: h.body, route: '/bildirimler' });
+            await dispatchPushEvent({
+              scope: 'self',
+              category: 'price_alert',
+              title: h.title,
+              body: h.body,
+              route: '/bildirimler',
+            });
+          }
+        } catch {
+          // yoksay
+        }
+      })();
+
       return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Canlı piyasa verisi alınamadı.';

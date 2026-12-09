@@ -33,6 +33,7 @@ import { PinLockGate } from '@/components/ui/PinLockGate';
 import { Screen, SectionTitle } from '@/components/ui/Screen';
 import { Sheet } from '@/components/ui/Sheet';
 import { tap } from '@/lib/haptics';
+import { checkAndApplyOtaUpdate } from '@/lib/otaUpdates';
 import { getLocalVaultPinHash, saveLocalVaultPinHash } from '@/lib/vaultLock';
 import {
   type ActiveDevice,
@@ -705,6 +706,39 @@ export default function AyarlarScreen() {
               </AText>
               <AText weight="medium" muted style={{ fontSize: 11.5 }}>
                 Aylık özet, hesap ekstresi ve portföy çıktısı
+              </AText>
+            </View>
+            <ChevronRight size={15} color={c.muted} />
+          </Pressable>
+
+          <View style={{ paddingHorizontal: SPACING.base }}>
+            <Divider inset={0} />
+          </View>
+
+          {/* OTA Güncelleme Kontrolü */}
+          <Pressable
+            onPress={() => {
+              tap();
+              void checkAndApplyOtaUpdate().then((res) => {
+                showToast(res.message, res.status === 'error' ? 'error' : 'info');
+              });
+            }}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 11,
+              paddingHorizontal: SPACING.base,
+              paddingVertical: 13.5,
+              opacity: pressed ? 0.76 : 1,
+            })}
+          >
+            <RefreshCw size={17} color={c.gold} strokeWidth={2} />
+            <View style={{ flex: 1, gap: 1 }}>
+              <AText weight="semibold" style={{ fontSize: 14.5 }}>
+                Güncellemeleri Kontrol Et (OTA)
+              </AText>
+              <AText weight="medium" muted style={{ fontSize: 11.5 }}>
+                Yeni arayüz ve düzeltmeleri doğrudan indir
               </AText>
             </View>
             <ChevronRight size={15} color={c.muted} />

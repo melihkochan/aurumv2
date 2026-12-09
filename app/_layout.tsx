@@ -8,7 +8,8 @@ import {
   Manrope_800ExtraBold,
   useFonts,
 } from '@expo-google-fonts/manrope';
-import { Stack } from 'expo-router';
+import * as Notifications from 'expo-notifications';
+import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { HeroUINativeProviderRaw as HeroUINativeProvider } from 'heroui-native/provider-raw';
 import React, { useEffect, useState } from 'react';
@@ -28,6 +29,7 @@ import { ReportExportSheet } from '@/features/reports/ReportExportSheet';
 import { TxDetailSheet } from '@/features/transactions/TxDetailSheet';
 import { useMarketSync } from '@/lib/marketClient';
 import { configureNotifications, startNotificationAutoSync } from '@/lib/notifications';
+import { registerExpoPushToken, startRealtimeNotificationBridge } from '@/lib/pushNotifications';
 import { startAutoSyncListeners } from '@/lib/supabase/autoSync';
 import { useAuth } from '@/store/useAuth';
 import { aurumStore, useAurum } from '@/store/useAurum';
@@ -53,6 +55,8 @@ export default function RootLayout() {
   });
   const hydrated = useHydrated();
   const theme = useAurum((s) => s.profile.theme);
+  const authUserId = useAuth((s) => s.user?.id);
+  const router = useRouter();
   const c = useColors();
 
   useEffect(() => {
@@ -60,15 +64,32 @@ export default function RootLayout() {
   }, [theme]);
 
   useEffect(() => {
-    if (hydrated) {
-      configureNotifications();
-      startNotificationAutoSync();
-      aurumStore.getState().processRecurring();
-      startAutoSyncListeners();
-      void useAuth.getState().init();
-      void useMarketSync.getState().refresh(false);
-    }
+    if (!hydrated) return;
+    configureNotifications();
+    startNotificationAutoSync();
+    aurumStore.getState().processRecurring();
+    startAutoSyncListeners();
+    void useAuth.getState().init();
+    void useMarketSync.getState().refresh(false);
   }, [hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const sub = Notifications.addNotificationResponseReceivedListener((resp) => {
+      const route = (resp.notification.request.content.data as { route?: string } | undefined)?.route;
+      if (route && typeof route === 'string') {
+        router.push(route as never);
+      }
+    });
+    return () => sub.remove();
+  }, [hydrated, router]);
+
+  useEffect(() => {
+    if (!hydrated || !authUserId) return;
+    void registerExpoPushToken(authUserId);
+    const stopBridge = startRealtimeNotificationBridge(authUserId);
+    return () => stopBridge();
+  }, [hydrated, authUserId]);
 
   if (!fontsLoaded || !hydrated) {
     return <View className="flex-1 bg-background" />;

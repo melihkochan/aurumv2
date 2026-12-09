@@ -103,17 +103,32 @@ export async function heartbeatMobileDevice(userId: string): Promise<{ revoked: 
   if (existing?.revoked_at) return { revoked: true };
 
   const platform = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
+  const label = getMobileDeviceLabel();
   await supabase.from('active_devices').upsert(
     {
       user_id: userId,
       device_key: deviceKey,
-      device_label: getMobileDeviceLabel(),
+      device_label: label,
       platform,
       last_seen_at: new Date().toISOString(),
       revoked_at: null,
     },
     { onConflict: 'user_id,device_key' },
   );
+
+  if (!existing) {
+    void import('@/lib/pushNotifications')
+      .then((m) =>
+        m.dispatchPushEvent({
+          scope: 'self',
+          category: 'device',
+          title: 'Yeni Cihaz Bağlandı',
+          body: `${label} hesabına bağlandı.`,
+          route: '/ayarlar',
+        }),
+      )
+      .catch(() => {});
+  }
 
   return { revoked: false };
 }
@@ -292,7 +307,32 @@ export async function joinSharedRoom(input: {
     p_display_name: input.displayName.trim() || 'Üye',
   });
   if (error) return { ok: false, error: error.message };
-  return (data ?? { ok: false, error: 'Katılım başarısız.' }) as { ok: boolean; status?: string; error?: string };
+  const result = (data ?? { ok: false, error: 'Katılım başarısız.' }) as {
+    ok: boolean;
+    room_id?: string;
+    status?: string;
+    error?: string;
+  };
+  if (result.ok && result.room_id) {
+    const label = input.displayName.trim() || 'Yeni üye';
+    void import('@/lib/pushNotifications')
+      .then((m) =>
+        m.dispatchPushEvent({
+          scope: 'room',
+          roomId: result.room_id,
+          excludeSelf: true,
+          category: 'shared_room',
+          title: 'Ortak Odaya Katılım',
+          body:
+            result.status === 'pending'
+              ? `${label} ortak borç odana katılım onayı bekliyor.`
+              : `${label} ortak borç odana katıldı.`,
+          route: '/ortak-borclar',
+        }),
+      )
+      .catch(() => {});
+  }
+  return result;
 }
 
 export async function updateSharedRoomMember(
@@ -329,6 +369,20 @@ export async function addSharedRoomEntry(input: {
     note: input.note?.trim() || null,
   });
   if (error) throw new Error(error.message);
+
+  void import('@/lib/pushNotifications')
+    .then((m) =>
+      m.dispatchPushEvent({
+        scope: 'room',
+        roomId: input.roomId,
+        excludeSelf: true,
+        category: 'shared_room',
+        title: 'Ortak Borç Hareketi',
+        body: `${input.authorName}: ${input.title.trim()} (${input.amount} ₺)`,
+        route: '/ortak-borclar',
+      }),
+    )
+    .catch(() => {});
 }
 
 export async function deleteSharedRoom(roomId: string): Promise<void> {

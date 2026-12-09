@@ -2,12 +2,18 @@
   "expo": {
     "name": "Aurum",
     "slug": "aurum",
-    "version": "2.1.2",
+    "version": "2.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "aurum",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#101113",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/44966269-96c5-4d4a-93b0-a334f417e5ac"
+    },
     "androidStatusBar": {
       "backgroundColor": "#101113",
       "translucent": true
@@ -15,7 +21,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.melihkochan.aurum",
-      "buildNumber": "4",
+      "buildNumber": "5",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSFaceIDUsageDescription": "Aurum, bakiyelerini ve belgelerini korumak için Face ID kullanır.",

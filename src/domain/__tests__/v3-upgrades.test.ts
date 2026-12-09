@@ -17,6 +17,7 @@ import {
   mergeCloudAndLocalData,
 } from '@/domain/cloudSync';
 import { todayISO } from '@/domain/dates';
+import { evaluateTriggeredPriceAlerts } from '@/domain/priceAlerts';
 import { parseQrPayload } from '@/domain/qr';
 import { sha256Hex } from '@/domain/sha256';
 import { createAurumStore, extractAurumData } from '@/store/createAurumStore';
@@ -420,5 +421,52 @@ describe('Aurum v3 Upgrades', () => {
     expect(applied.accounts[0]?.holderName).toBe('Melih Koçan');
     expect(applied.accounts[0]?.expiry).toBe('08/29');
     expect(applied.accounts[0]?.iban).toBe('TR640006200041200006290806');
+  });
+
+  it('fiyat alarmları alt/üst hedefi doğru değerlendirir ve tetiklenmiş/pasif olanları atlar', () => {
+    const hits = evaluateTriggeredPriceAlerts(
+      [
+        {
+          id: 'al_below_hit',
+          assetKey: 'quarterGold',
+          direction: 'below',
+          targetPriceMinor: 1_000_000,
+          active: true,
+          createdAt: '2026-12-09T10:00:00Z',
+        },
+        {
+          id: 'al_above_hit',
+          assetKey: 'usd',
+          direction: 'above',
+          targetPriceMinor: 3_500,
+          active: true,
+          note: 'Dolar hedefi',
+          createdAt: '2026-12-09T10:00:00Z',
+        },
+        {
+          id: 'al_already_triggered',
+          assetKey: 'quarterGold',
+          direction: 'below',
+          targetPriceMinor: 1_000_000,
+          active: true,
+          triggeredAt: '2026-12-09T11:00:00Z',
+          createdAt: '2026-12-09T10:00:00Z',
+        },
+        {
+          id: 'al_inactive',
+          assetKey: 'usd',
+          direction: 'above',
+          targetPriceMinor: 1_000,
+          active: false,
+          createdAt: '2026-12-09T10:00:00Z',
+        },
+      ],
+      { quarterGold: 985_000, usd: 3_620 },
+    );
+
+    expect(hits).toHaveLength(2);
+    expect(hits.map((h) => h.alert.id)).toEqual(['al_below_hit', 'al_above_hit']);
+    expect(hits[0]?.title).toContain('Çeyrek Altın');
+    expect(hits[1]?.body).toContain('Dolar hedefi');
   });
 });
