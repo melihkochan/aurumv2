@@ -17,6 +17,7 @@ import {
   mergeCloudAndLocalData,
 } from '@/domain/cloudSync';
 import { todayISO } from '@/domain/dates';
+import { createNotificationDeduper, notificationContentKey } from '@/domain/notificationDedupe';
 import { evaluateTriggeredPriceAlerts } from '@/domain/priceAlerts';
 import { parseQrPayload } from '@/domain/qr';
 import { sha256Hex } from '@/domain/sha256';
@@ -468,5 +469,17 @@ describe('Aurum v3 Upgrades', () => {
     expect(hits.map((h) => h.alert.id)).toEqual(['al_below_hit', 'al_above_hit']);
     expect(hits[0]?.title).toContain('Çeyrek Altın');
     expect(hits[1]?.body).toContain('Dolar hedefi');
+  });
+
+  it('bildirim tekilleştirici aynı başlık/içeriği pencere içinde bastırır, süre bitince tekrar izin verir', () => {
+    const deduper = createNotificationDeduper(15_000);
+    const key1 = notificationContentKey('Yeni Web Oturumu Açıldı', 'Chrome · Windows ile oturum başlatıldı.');
+    const key2 = notificationContentKey('  yeni web oturumu açıldı ', 'chrome · windows   ile oturum başlatıldı.');
+    const keyOther = notificationContentKey('Fiyat Alarmı', 'Çeyrek altın hedefe ulaştı.');
+
+    expect(deduper.shouldSuppress(key1, 1_000)).toBe(false);
+    expect(deduper.shouldSuppress(key2, 2_500)).toBe(true);
+    expect(deduper.shouldSuppress(keyOther, 3_000)).toBe(false);
+    expect(deduper.shouldSuppress(key1, 16_001)).toBe(false);
   });
 });

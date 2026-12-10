@@ -7,6 +7,7 @@ import {
   buildScheduledNotificationPlan,
   type PlannedNotification,
 } from '@/domain/reminders';
+import { shouldSuppressDuplicateNotification } from '@/domain/notificationDedupe';
 import type { ISODate, ReminderPrefs } from '@/domain/types';
 import { DEFAULT_REMINDERS } from '@/store/createAurumStore';
 import { aurumStore } from '@/store/useAurum';
@@ -19,18 +20,42 @@ let configured = false;
 let autoSyncStarted = false;
 let syncTimer: ReturnType<typeof setTimeout> | null = null;
 let lastPlanKey = '';
+let syncChain: Promise<void> = Promise.resolve();
 
 export function configureNotifications(): void {
   if (Platform.OS === 'web' || configured) return;
   configured = true;
 
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    }),
+    handleNotification: async (notification) => {
+      const content = notification.request.content;
+      const data = content.data as { type?: string } | undefined;
+      const isLocalScheduled =
+        data?.type === 'aurum-live-event' ||
+        data?.type === REMINDER_TAG ||
+        data?.type === LEGACY_CALENDAR_TAG ||
+        data?.type === 'aurum-test';
+
+      if (!isLocalScheduled) {
+        const title = typeof content.title === 'string' ? content.title : '';
+        const body = typeof content.body === 'string' ? content.body : '';
+        if (title && body && shouldSuppressDuplicateNotification(title, body)) {
+          return {
+            shouldShowBanner: false,
+            shouldShowList: false,
+            shouldPlaySound: false,
+            shouldSetBadge: false,
+          };
+        }
+      }
+
+      return {
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+      };
+    },
   });
 }
 
@@ -131,7 +156,22 @@ export async function sendTestNotification(
   };
 }
 
-export async function syncFinancialNotifications(
+export function syncFinancialNotifications(
+  plan: readonly PlannedNotification[],
+  opts: { requestPermission?: boolean } = {},
+): Promise<{ scheduled: number; granted: boolean }> {
+  const run = syncChain.then(
+    () => syncFinancialNotificationsInternal(plan, opts),
+    () => syncFinancialNotificationsInternal(plan, opts),
+  );
+  syncChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+async function syncFinancialNotificationsInternal(
   plan: readonly PlannedNotification[],
   opts: { requestPermission?: boolean } = {},
 ): Promise<{ scheduled: number; granted: boolean }> {
@@ -170,6 +210,7 @@ export async function syncFinancialNotifications(
     if (triggerDate.getTime() <= now + 60_000) continue;
 
     await Notifications.scheduleNotificationAsync({
+      identifier: `aurum-rem-${n.id}`,
       content: {
         title: n.title,
         body: n.body,

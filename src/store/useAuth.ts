@@ -139,6 +139,7 @@ export const useAuth = create<AuthState>((set, get) => {
         return false;
       }
       set({ loading: true, error: null, info: null });
+      await rotateMobileDeviceKey();
       const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
       if (error) {
         set({ loading: false, error: localizeAuthError(error.message) });
@@ -152,7 +153,6 @@ export const useAuth = create<AuthState>((set, get) => {
         info: 'Giriş başarılı. Veriler bulutla eşitleniyor...',
       });
       if (data.user) {
-        await rotateMobileDeviceKey();
         void bootstrapCloudForUser(data.user.id);
       }
       return true;
@@ -165,6 +165,7 @@ export const useAuth = create<AuthState>((set, get) => {
         return false;
       }
       set({ loading: true, error: null, info: null });
+      await rotateMobileDeviceKey();
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
@@ -190,7 +191,6 @@ export const useAuth = create<AuthState>((set, get) => {
           info: 'Hesabın oluşturuldu; verilerin buluta aktarılıyor...',
         });
         if (data.user) {
-          await rotateMobileDeviceKey();
           void bootstrapCloudForUser(data.user.id);
         }
       }

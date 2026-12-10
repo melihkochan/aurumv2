@@ -11,6 +11,8 @@ export const TRUNCGIL_TODAY_URL = 'https://finance.truncgil.com/api/today.json';
 export const FRANKFURTER_FX_URL = 'https://api.frankfurter.app/latest?from=TRY&to=USD,EUR';
 export const MARKET_CACHE_TTL_MS = 10 * 60 * 1000;
 
+let checkingPriceAlerts = false;
+
 async function fetchJsonWithTimeout(url: string, timeoutMs: number): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -97,34 +99,41 @@ export const useMarketSync = create<MarketSyncState>((set, get) => ({
       });
 
       // Arka planda kayıtlı Altın / Döviz fiyat alarmlarını kontrol et
-      void (async () => {
-        try {
-          const { getSupabaseClient } = await import('@/lib/supabase/client');
-          const sb = getSupabaseClient();
-          const { data: userRes } = sb ? await sb.auth.getUser() : { data: { user: null } };
-          const uid = userRes.user?.id;
-          if (!uid) return;
-          const { evaluateTriggeredPriceAlerts } = await import('@/domain/priceAlerts');
-          const { fetchPriceAlerts, markPriceAlertTriggered, presentInstantNotification, dispatchPushEvent } =
-            await import('@/lib/pushNotifications');
-          const res = await fetchPriceAlerts(uid);
-          if (!res.supported || res.alerts.length === 0) return;
-          const hits = evaluateTriggeredPriceAlerts(res.alerts, mergedPrices);
-          for (const h of hits) {
-            await markPriceAlertTriggered(uid, h.alert.id);
-            await presentInstantNotification({ title: h.title, body: h.body, route: '/bildirimler' });
-            await dispatchPushEvent({
-              scope: 'self',
-              category: 'price_alert',
-              title: h.title,
-              body: h.body,
-              route: '/bildirimler',
-            });
+      if (!checkingPriceAlerts) {
+        checkingPriceAlerts = true;
+        void (async () => {
+          try {
+            const { getSupabaseClient } = await import('@/lib/supabase/client');
+            const sb = getSupabaseClient();
+            const { data: userRes } = sb ? await sb.auth.getUser() : { data: { user: null } };
+            const uid = userRes.user?.id;
+            if (!uid) return;
+            const { evaluateTriggeredPriceAlerts } = await import('@/domain/priceAlerts');
+            const { fetchPriceAlerts, markPriceAlertTriggered, presentInstantNotification, dispatchPushEvent } =
+              await import('@/lib/pushNotifications');
+            const res = await fetchPriceAlerts(uid);
+            if (!res.supported || res.alerts.length === 0) return;
+            const hits = evaluateTriggeredPriceAlerts(res.alerts, mergedPrices);
+            for (const h of hits) {
+              await markPriceAlertTriggered(uid, h.alert.id);
+              const dispatched = await dispatchPushEvent({
+                scope: 'self',
+                category: 'price_alert',
+                title: h.title,
+                body: h.body,
+                route: '/bildirimler',
+              });
+              if (!dispatched) {
+                await presentInstantNotification({ title: h.title, body: h.body, route: '/bildirimler' });
+              }
+            }
+          } catch {
+            // yoksay
+          } finally {
+            checkingPriceAlerts = false;
           }
-        } catch {
-          // yoksay
-        }
-      })();
+        })();
+      }
 
       return true;
     } catch (err) {

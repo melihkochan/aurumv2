@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
+import { shouldSuppressDispatch, shouldSuppressDuplicateNotification } from '@/domain/notificationDedupe';
 import type { NotificationEvent, PriceAlert, PriceAlertDirection } from '@/domain/priceAlerts';
 import type { AssetKey } from '@/domain/types';
 import { configureNotifications, requestNotificationPermission } from './notifications';
@@ -23,10 +24,13 @@ function isMissingSchemaError(err: { code?: string; message?: string } | null | 
 }
 
 export async function presentInstantNotification(opts: {
+  eventId?: string;
   title: string;
   body: string;
   route?: string;
 }): Promise<void> {
+  if (shouldSuppressDuplicateNotification(opts.title, opts.body)) return;
+
   if (Platform.OS === 'web') {
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       new Notification(opts.title, { body: opts.body });
@@ -39,6 +43,7 @@ export async function presentInstantNotification(opts: {
   if (!perm.granted) return;
 
   await Notifications.scheduleNotificationAsync({
+    ...(opts.eventId ? { identifier: `aurum-evt-${opts.eventId}` } : {}),
     content: {
       title: opts.title,
       body: opts.body,
@@ -93,13 +98,16 @@ export async function dispatchPushEvent(input: {
   title: string;
   body: string;
   route?: string;
-}): Promise<void> {
+}): Promise<boolean> {
   const supabase = getSupabaseClient();
-  if (!supabase) return;
+  if (!supabase) return false;
+
+  const dedupeKey = `${input.scope ?? 'self'}|${input.roomId ?? ''}|${input.category}|${input.title}|${input.body}`;
+  if (shouldSuppressDispatch(dedupeKey)) return true;
 
   try {
     const { error } = await supabase.functions.invoke('push-dispatch', { body: input });
-    if (!error) return;
+    if (!error) return true;
   } catch {
     // Fallback to direct own-user event insert below
   }
@@ -108,18 +116,20 @@ export async function dispatchPushEvent(input: {
     try {
       const { data: sess } = await supabase.auth.getUser();
       const uid = sess.user?.id;
-      if (!uid) return;
-      await supabase.from('notification_events').insert({
+      if (!uid) return false;
+      const { error: insertErr } = await supabase.from('notification_events').insert({
         user_id: uid,
         category: input.category,
         title: input.title,
         body: input.body,
         route: input.route ?? null,
       });
+      return !insertErr;
     } catch {
-      // yoksay
+      return false;
     }
   }
+  return false;
 }
 
 export async function fetchNotificationEvents(userId: string): Promise<{ supported: boolean; events: NotificationEvent[] }> {
@@ -231,11 +241,17 @@ export async function deletePriceAlert(userId: string, id: string): Promise<void
   await supabase.from('price_alerts').delete().eq('user_id', userId).eq('id', id);
 }
 
+const seenRealtimeEventIds = new Set<string>();
+let activeRealtimeChannel: ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null = null;
+
 export function startRealtimeNotificationBridge(userId: string): () => void {
   const supabase = getSupabaseClient();
   if (!supabase) return () => {};
 
-  const seenIds = new Set<string>();
+  if (activeRealtimeChannel) {
+    void supabase.removeChannel(activeRealtimeChannel);
+    activeRealtimeChannel = null;
+  }
 
   const ch = supabase
     .channel(`aurum-notif-bridge-${userId}`)
@@ -254,10 +270,15 @@ export function startRealtimeNotificationBridge(userId: string): () => void {
           body?: string;
           route?: string | null;
         };
-        if (!row?.id || seenIds.has(row.id)) return;
-        seenIds.add(row.id);
+        if (!row?.id || seenRealtimeEventIds.has(row.id)) return;
+        seenRealtimeEventIds.add(row.id);
+        if (seenRealtimeEventIds.size > 200) {
+          const oldest = seenRealtimeEventIds.values().next().value;
+          if (oldest !== undefined) seenRealtimeEventIds.delete(oldest);
+        }
         if (row.title && row.body) {
           void presentInstantNotification({
+            eventId: row.id,
             title: row.title,
             body: row.body,
             route: row.route ?? '/bildirimler',
@@ -267,7 +288,12 @@ export function startRealtimeNotificationBridge(userId: string): () => void {
     )
     .subscribe();
 
+  activeRealtimeChannel = ch;
+
   return () => {
+    if (activeRealtimeChannel === ch) {
+      activeRealtimeChannel = null;
+    }
     void supabase.removeChannel(ch);
   };
 }

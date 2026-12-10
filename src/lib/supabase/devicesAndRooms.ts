@@ -116,50 +116,65 @@ export function getMobileDeviceLabel(): string {
   return 'Web · Aurum Mobil';
 }
 
+const heartbeatInFlight = new Map<string, Promise<{ revoked: boolean }>>();
+const notifiedMobileDeviceKeys = new Set<string>();
+
 export async function heartbeatMobileDevice(userId: string): Promise<{ revoked: boolean }> {
   const supabase = getSupabaseClient();
   if (!supabase) return { revoked: false };
 
   const deviceKey = await getMobileDeviceKey();
-  const { data: existing, error: selErr } = await supabase
-    .from('active_devices')
-    .select('id, revoked_at')
-    .eq('user_id', userId)
-    .eq('device_key', deviceKey)
-    .maybeSingle();
+  const cacheKey = `${userId}:${deviceKey}`;
+  const inflight = heartbeatInFlight.get(cacheKey);
+  if (inflight) return inflight;
 
-  if (isMissingSchemaError(selErr)) return { revoked: false };
-  if (existing?.revoked_at) return { revoked: true };
+  const task = (async (): Promise<{ revoked: boolean }> => {
+    const { data: existing, error: selErr } = await supabase
+      .from('active_devices')
+      .select('id, revoked_at')
+      .eq('user_id', userId)
+      .eq('device_key', deviceKey)
+      .maybeSingle();
 
-  const platform = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
-  const label = getMobileDeviceLabel();
-  await supabase.from('active_devices').upsert(
-    {
-      user_id: userId,
-      device_key: deviceKey,
-      device_label: label,
-      platform,
-      last_seen_at: new Date().toISOString(),
-      revoked_at: null,
-    },
-    { onConflict: 'user_id,device_key' },
-  );
+    if (isMissingSchemaError(selErr)) return { revoked: false };
+    if (existing?.revoked_at) return { revoked: true };
 
-  if (!existing) {
-    void import('@/lib/pushNotifications')
-      .then((m) =>
-        m.dispatchPushEvent({
-          scope: 'self',
-          category: 'device',
-          title: 'Yeni Cihaz Bağlandı',
-          body: `${label} hesabına bağlandı.`,
-          route: '/ayarlar',
-        }),
-      )
-      .catch(() => {});
-  }
+    const platform = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web';
+    const label = getMobileDeviceLabel();
+    await supabase.from('active_devices').upsert(
+      {
+        user_id: userId,
+        device_key: deviceKey,
+        device_label: label,
+        platform,
+        last_seen_at: new Date().toISOString(),
+        revoked_at: null,
+      },
+      { onConflict: 'user_id,device_key' },
+    );
 
-  return { revoked: false };
+    if (!existing && !notifiedMobileDeviceKeys.has(cacheKey)) {
+      notifiedMobileDeviceKeys.add(cacheKey);
+      void import('@/lib/pushNotifications')
+        .then((m) =>
+          m.dispatchPushEvent({
+            scope: 'self',
+            category: 'device',
+            title: 'Yeni Cihaz Bağlandı',
+            body: `${label} hesabına bağlandı.`,
+            route: '/ayarlar',
+          }),
+        )
+        .catch(() => {});
+    }
+
+    return { revoked: false };
+  })().finally(() => {
+    heartbeatInFlight.delete(cacheKey);
+  });
+
+  heartbeatInFlight.set(cacheKey, task);
+  return task;
 }
 
 export async function fetchActiveDevices(userId: string): Promise<ActiveDevice[]> {
