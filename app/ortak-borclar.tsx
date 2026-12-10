@@ -10,6 +10,7 @@ import { EmptyCard, GoldButton, ProgressBar, SecondaryButton } from '@/component
 import { Screen, SectionTitle } from '@/components/ui/Screen';
 import { todayISO } from '@/domain/dates';
 import { formatMoney } from '@/domain/money';
+import { AURUM_WEB_URL } from '@/lib/config';
 import {
   addSharedRoomEntry,
   createSharedRoom,
@@ -125,7 +126,7 @@ export default function OrtakBorclarScreen() {
   };
 
   const handleShare = async (room: SharedRoom) => {
-    const webUrl = `https://aurum.local/?ortak=${room.inviteCode}`;
+    const webUrl = `${AURUM_WEB_URL}/?ortak=${room.inviteCode}`;
     const msg = `Aurum Ortak Borç Odası: "${room.title}"\nDavet Kodu: ${room.inviteCode}${
       room.hasPasscode ? ' (Şifre korumalı)' : ''
     }\nBağlantı: ${webUrl}`;

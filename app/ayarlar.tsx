@@ -339,7 +339,7 @@ export default function AyarlarScreen() {
                   Web&apos;e QR ile Bağlan
                 </AText>
                 <AText weight="medium" muted style={{ fontSize: 12 }} numberOfLines={1}>
-                  Tarayıcıdaki QR kodu okutarak oturum aç
+                  aurum-web-rouge.vercel.app · QR kodu okutarak aç
                 </AText>
               </View>
               <ChevronRight size={15} color={c.muted} />
