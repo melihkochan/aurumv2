@@ -10,6 +10,7 @@ import {
   type AutoSyncStatus,
 } from '@/lib/supabase/autoSync';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
+import { revokeCurrentMobileDevice, rotateMobileDeviceKey } from '@/lib/supabase/devicesAndRooms';
 import { migrateLocalDataToCloud, type MigrationResult } from '@/lib/supabase/migration';
 
 export type SyncStatus = AutoSyncStatus;
@@ -151,6 +152,7 @@ export const useAuth = create<AuthState>((set, get) => {
         info: 'Giriş başarılı. Veriler bulutla eşitleniyor...',
       });
       if (data.user) {
+        await rotateMobileDeviceKey();
         void bootstrapCloudForUser(data.user.id);
       }
       return true;
@@ -188,6 +190,7 @@ export const useAuth = create<AuthState>((set, get) => {
           info: 'Hesabın oluşturuldu; verilerin buluta aktarılıyor...',
         });
         if (data.user) {
+          await rotateMobileDeviceKey();
           void bootstrapCloudForUser(data.user.id);
         }
       }
@@ -196,10 +199,15 @@ export const useAuth = create<AuthState>((set, get) => {
 
     signOut: async () => {
       const supabase = getSupabaseClient();
+      const currentUserId = get().user?.id;
       set({ loading: true, error: null, info: null });
+      if (currentUserId) {
+        await revokeCurrentMobileDevice(currentUserId).catch(() => {});
+      }
+      await rotateMobileDeviceKey();
       resetAutoSyncSession();
       if (supabase) {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: 'local' });
       }
       set({
         loading: false,
@@ -264,8 +272,9 @@ export const useAuth = create<AuthState>((set, get) => {
         set({ loading: false, error: `Hesap silinemedi: ${error.message}` });
         return false;
       }
+      await rotateMobileDeviceKey();
       resetAutoSyncSession();
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: 'local' });
       set({
         loading: false,
         user: null,

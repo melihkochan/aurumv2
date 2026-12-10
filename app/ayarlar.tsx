@@ -78,14 +78,20 @@ export default function AyarlarScreen() {
       return;
     }
     try {
-      const [key] = await Promise.all([getMobileDeviceKey(), heartbeatMobileDevice(auth.user.id)]);
+      const hb = await heartbeatMobileDevice(auth.user.id);
+      if (hb.revoked) {
+        await auth.signOut();
+        showToast('Bu cihazın oturumu uzaktan kapatıldı.');
+        return;
+      }
+      const key = await getMobileDeviceKey();
       setCurrentDeviceKey(key);
       const list = await fetchActiveDevices(auth.user.id);
       setDevices(list);
     } catch {
       // yoksay
     }
-  }, [auth.user]);
+  }, [auth.user, auth.signOut, showToast]);
 
   useEffect(() => {
     void loadDevices();

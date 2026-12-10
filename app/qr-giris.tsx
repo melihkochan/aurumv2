@@ -131,6 +131,11 @@ export default function QrGirisScreen() {
           <AText weight="medium" muted style={{ fontSize: 13, lineHeight: 19 }}>
             Web oturumunu onaylamak için önce Aurum Bulut hesabına giriş yap.
           </AText>
+          {error ? (
+            <AText weight="semibold" style={{ fontSize: 12.5, color: c.neg }}>
+              {error}
+            </AText>
+          ) : null}
           <GoldButton label="Aurum Bulut'a git" onPress={() => router.replace('/giris')} />
         </Panel>
       ) : approvedDevice ? (

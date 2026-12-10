@@ -9,7 +9,7 @@ import {
 import { extractAurumData, stripSampleData } from '@/store/createAurumStore';
 import { aurumStore } from '@/store/useAurum';
 import { getSupabaseClient } from './client';
-import { heartbeatMobileDevice } from './devicesAndRooms';
+import { heartbeatMobileDevice, rotateMobileDeviceKey } from './devicesAndRooms';
 import { pullCloudSnapshot, pushLocalSnapshotToCloud } from './sync';
 
 const PENDING_SYNC_KEY = 'aurum-pending-sync-v1';
@@ -234,7 +234,8 @@ export async function bootstrapCloudForUser(userId: string): Promise<boolean> {
     try {
       const hb = await heartbeatMobileDevice(userId);
       if (hb.revoked) {
-        await supabase.auth.signOut();
+        await rotateMobileDeviceKey();
+        await supabase.auth.signOut({ scope: 'local' });
         report({ syncStatus: 'local-only', info: 'Bu cihazın oturumu uzaktan kapatıldı.' });
         return false;
       }
@@ -313,8 +314,9 @@ export async function syncNow(): Promise<boolean> {
   if (!activeUserId) return false;
   const hb = await heartbeatMobileDevice(activeUserId).catch(() => ({ revoked: false }));
   if (hb.revoked) {
+    await rotateMobileDeviceKey();
     const supabase = getSupabaseClient();
-    if (supabase) await supabase.auth.signOut();
+    if (supabase) await supabase.auth.signOut({ scope: 'local' });
     report({ syncStatus: 'local-only', info: 'Bu cihazın oturumu uzaktan kapatıldı.' });
     return false;
   }

@@ -68,16 +68,45 @@ function isMissingSchemaError(err: { code?: string; message?: string } | null | 
   );
 }
 
+function createMobileDeviceKey(): string {
+  return `${Platform.OS}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export async function getMobileDeviceKey(): Promise<string> {
   try {
     let existing = await AsyncStorage.getItem(DEVICE_KEY_STORAGE);
     if (!existing) {
-      existing = `${Platform.OS}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      existing = createMobileDeviceKey();
       await AsyncStorage.setItem(DEVICE_KEY_STORAGE, existing);
     }
     return existing;
   } catch {
     return `${Platform.OS}_device`;
+  }
+}
+
+export async function rotateMobileDeviceKey(): Promise<string> {
+  const fresh = createMobileDeviceKey();
+  try {
+    await AsyncStorage.setItem(DEVICE_KEY_STORAGE, fresh);
+  } catch {
+    // ignore storage errors
+  }
+  return fresh;
+}
+
+export async function revokeCurrentMobileDevice(userId: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase || !userId) return;
+  try {
+    const deviceKey = await getMobileDeviceKey();
+    await supabase
+      .from('active_devices')
+      .update({ revoked_at: new Date().toISOString() })
+      .eq('user_id', userId)
+      .eq('device_key', deviceKey);
+  } catch {
+    // non-fatal during sign-out
   }
 }
 
